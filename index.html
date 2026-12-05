@@ -33,7 +33,7 @@
   .filebtn:hover{background:#f0f4f8;}
   input[type=file]{display:none;}
   .cropwrap{display:none;margin-top:8px;}
-  /* ステージ＝切り抜き範囲。キーホルダーは 54×72mm、缶バッジは 70mm 四方（表面 Ø58mm の目安線つき） */
+  /* ステージ＝切り抜き範囲。キーホルダーは 54×72mm、缶バッジは 72mm 四方（表面 Ø58mm の目安線つき） */
   .stage{position:relative;width:100%;aspect-ratio:54/72;background:#1b2733;border-radius:12px;
     overflow:hidden;touch-action:none;cursor:grab;}
   .stage.circular{aspect-ratio:1/1;max-width:320px;margin:0 auto;}
@@ -302,10 +302,13 @@ const OUT_H_BLEED = Math.round((PRINT_H_MM + BLEED_MM * 2) / 25.4 * DPI); // 78m
 const FUCHI_MM = 3.7;
 /* SELPHYカードサイズ用紙の実測比（プレビュー枠 512×805px ≒ 54×85mm 縦）。完成見本は用紙レイアウトを再現 */
 const PAPER_W_MM = 54, PAPER_H_MM = 85;
-/* 缶バッジ：表面 Ø58mm より広い 70mm 四方を 300dpi の正方形 PNG で出力 */
+/* 缶バッジ：QX20 スクエアの印画と同じ 72mm 四方を 287dpi の正方形 PNG で出力 */
 const BADGE_D_MM = 58;      // 缶バッジの表面の直径（目安線の大きさ）
-const BADGE_CROP_MM = 70;   // 切り抜く範囲（正方形の一辺）。表面より少し広めに取る
-const BADGE_OUT = Math.round(BADGE_CROP_MM / 25.4 * DPI); // 70mm → 827px
+/* 印刷は SELPHY QX20 のフチなしスクエア（印画 72×72mm、287dpi）。
+   切り抜き範囲をこの 72mm 四方と同じにして、印刷したときに Ø58mm の丸が実寸になるようにする */
+const BADGE_CROP_MM = 72;
+const BADGE_DPI = 287;
+const BADGE_OUT = Math.round(BADGE_CROP_MM / 25.4 * BADGE_DPI); // 72mm → 814px
 const BADGE_GUIDE_RATIO = BADGE_D_MM / BADGE_CROP_MM;     // 切り抜き範囲に対する目安線の直径の比
 /* 印刷モード（ユーザー選択）: 'フチあり' | 'フチなし'。既定はフチあり */
 let borderMode = 'フチあり';
@@ -463,7 +466,7 @@ function createEditor(prefix){
 
   function renderOutput(){
     if(isBadge()){
-      // 表面（Ø58mm）より広い 70mm 四方を 300dpi の正方形 PNG で書き出す（目安線は入れない）
+      // QX20 スクエアの印画（72mm 四方）と同じ範囲を 287dpi の正方形 PNG で書き出す（目安線は入れない）
       const out=document.createElement('canvas');
       out.width=BADGE_OUT; out.height=BADGE_OUT;
       const octx=out.getContext('2d');

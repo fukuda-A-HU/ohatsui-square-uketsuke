@@ -36,7 +36,7 @@ const SQUARE_API_VERSION = '2025-01-23';
 // Square のアプリID・ロケーションID（公開してよい値）。Script Properties に値があればそちらを優先
 const SQUARE_IDS = {
   sandbox:    { appId: 'sandbox-sq0idb-R3Qb5OIv_0R3NTBW6y-Krw', locationId: 'LQGKERFQBD4YD' },
-  production: { appId: '', locationId: '' }
+  production: { appId: 'sq0idp-ufzNw4oixb1HQUKQ-cAzbA', locationId: 'LPHTTCPGJ9DKC' }
 };
 // ▲▲▲ 設定 ▲▲▲
 

@@ -33,10 +33,14 @@
   .filebtn:hover{background:#f0f4f8;}
   input[type=file]{display:none;}
   .cropwrap{display:none;margin-top:8px;}
-  /* ステージ＝仕上がりサイズ。キーホルダーは 54×72mm、缶バッジは円形 Ø58mm */
+  /* ステージ＝切り抜き範囲。キーホルダーは 54×72mm、缶バッジは 70mm 四方（表面 Ø58mm の目安線つき） */
   .stage{position:relative;width:100%;aspect-ratio:54/72;background:#1b2733;border-radius:12px;
     overflow:hidden;touch-action:none;cursor:grab;}
-  .stage.circular{aspect-ratio:1/1;border-radius:50%;max-width:320px;margin:0 auto;}
+  .stage.circular{aspect-ratio:1/1;max-width:320px;margin:0 auto;}
+  /* 缶バッジの表面（Ø58mm）の目安線。切り抜き範囲（正方形）の中央に重ねる */
+  .badge-guide{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    border-radius:50%;border:2px dashed rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.35);pointer-events:none;}
+  .stage.circular .badge-guide{display:block;}
   .stage canvas{position:absolute;top:0;left:0;width:100%;height:100%;}
   .controls{display:flex;align-items:center;gap:10px;margin-top:12px;}
   .controls span{font-size:12px;color:var(--muted);white-space:nowrap;}
@@ -54,7 +58,7 @@
   .preview-label{font-size:12px;font-weight:700;color:var(--accent2);margin:0 0 8px;}
   .preview{width:100%;max-width:200px;aspect-ratio:54/85;background:#fff;border:1px solid var(--line);
     border-radius:0;box-shadow:0 3px 12px rgba(40,60,80,.14);display:inline-block;vertical-align:top;}
-  .preview.circular{aspect-ratio:1/1;border-radius:50%;max-width:180px;background:#1b2733;border:none;}
+  .preview.circular{aspect-ratio:1/1;max-width:200px;}
   .preview-cap{font-size:11px;color:var(--muted);margin:6px 0 0;}
   button.primary{width:100%;padding:14px;border:none;border-radius:12px;background:var(--accent);
     color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px;}
@@ -145,6 +149,7 @@
       <p class="step" style="margin-top:16px;" id="frontCropHint">縦向き（54×72mm）に合わせて調整</p>
       <div class="stage" id="frontStage">
         <canvas id="frontCanvas"></canvas>
+        <div class="badge-guide" id="frontGuide"></div>
       </div>
       <div class="controls">
         <span>小</span>
@@ -297,9 +302,11 @@ const OUT_H_BLEED = Math.round((PRINT_H_MM + BLEED_MM * 2) / 25.4 * DPI); // 78m
 const FUCHI_MM = 3.7;
 /* SELPHYカードサイズ用紙の実測比（プレビュー枠 512×805px ≒ 54×85mm 縦）。完成見本は用紙レイアウトを再現 */
 const PAPER_W_MM = 54, PAPER_H_MM = 85;
-/* 缶バッジ：直径 58mm を 300dpi で円形 PNG 出力（円外は透明） */
-const BADGE_D_MM = 58;
-const BADGE_OUT = Math.round(BADGE_D_MM / 25.4 * DPI); // 58mm → 685px
+/* 缶バッジ：表面 Ø58mm より広い 70mm 四方を 300dpi の正方形 PNG で出力 */
+const BADGE_D_MM = 58;      // 缶バッジの表面の直径（目安線の大きさ）
+const BADGE_CROP_MM = 70;   // 切り抜く範囲（正方形の一辺）。表面より少し広めに取る
+const BADGE_OUT = Math.round(BADGE_CROP_MM / 25.4 * DPI); // 70mm → 827px
+const BADGE_GUIDE_RATIO = BADGE_D_MM / BADGE_CROP_MM;     // 切り抜き範囲に対する目安線の直径の比
 /* 印刷モード（ユーザー選択）: 'フチあり' | 'フチなし'。既定はフチあり */
 let borderMode = 'フチあり';
 /* 商品タイプ: 'キーホルダー' | '缶バッジ' */
@@ -329,7 +336,7 @@ nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
 updateNfcUrlCounter();
 
 const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>枠の中の画像がそのまま印刷されます。</b>「フチあり」を選ぶと周囲に白フチが付きます。下の<b>完成見本</b>で仕上がりを確認してください。大事な部分は端に寄せすぎないのがおすすめです。特にフチなしは端の数mmが製造誤差で切れることがあるので、大切な要素は中央寄りに置いてください。';
-const BADGE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>丸い枠の中の画像がそのまま印刷されます。</b>円の外側は透明になり、缶バッジの円形に合わせて切り抜かれます。大事な部分は端に寄せすぎないのがおすすめです（製造時に外周が少し隠れることがあります）。';
+const BADGE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の丸が缶バッジの表面（Ø58mm）の目安です。</b>丸の外側も少し含めて送信されます。大事な部分は丸の内側に収めてください。';
 
 /* 1枚分（表 or 裏）のクロップエディタ。prefix = 'front' | 'back' */
 function createEditor(prefix){
@@ -362,20 +369,16 @@ function createEditor(prefix){
     const sw=canvas.width/s, sh=canvas.height/s;
 
     if(isBadge()){
-      // 円形完成見本
-      pctx.fillStyle='#1b2733';
-      pctx.fillRect(0,0,W,H);
-      pctx.save();
-      pctx.beginPath();
-      pctx.arc(W/2,H/2,Math.min(W,H)/2,0,Math.PI*2);
-      pctx.closePath();
-      pctx.clip();
+      // 送信される範囲（正方形）に、表面の目安線を重ねて表示
+      pctx.fillStyle='#ffffff'; pctx.fillRect(0,0,W,H);
       pctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-      pctx.restore();
-      pctx.strokeStyle='rgba(255,255,255,.35)'; pctx.lineWidth=2;
-      pctx.beginPath();
-      pctx.arc(W/2,H/2,Math.min(W,H)/2-1,0,Math.PI*2);
-      pctx.stroke();
+      const r=Math.min(W,H)/2*BADGE_GUIDE_RATIO;
+      pctx.setLineDash([5,4]);
+      pctx.lineWidth=1.5; pctx.strokeStyle='rgba(0,0,0,.35)';
+      pctx.beginPath(); pctx.arc(W/2,H/2,r+1,0,Math.PI*2); pctx.stroke();
+      pctx.strokeStyle='rgba(255,255,255,.95)';
+      pctx.beginPath(); pctx.arc(W/2,H/2,r,0,Math.PI*2); pctx.stroke();
+      pctx.setLineDash([]);
       return;
     }
 
@@ -460,15 +463,11 @@ function createEditor(prefix){
 
   function renderOutput(){
     if(isBadge()){
-      // Ø58mm を 300dpi で円形 PNG（円外は透明）
+      // 表面（Ø58mm）より広い 70mm 四方を 300dpi の正方形 PNG で書き出す（目安線は入れない）
       const out=document.createElement('canvas');
       out.width=BADGE_OUT; out.height=BADGE_OUT;
       const octx=out.getContext('2d');
-      octx.clearRect(0,0,BADGE_OUT,BADGE_OUT);
-      octx.beginPath();
-      octx.arc(BADGE_OUT/2, BADGE_OUT/2, BADGE_OUT/2, 0, Math.PI*2);
-      octx.closePath();
-      octx.clip();
+      octx.fillStyle='#ffffff'; octx.fillRect(0,0,BADGE_OUT,BADGE_OUT);
       const s=scaleBase*view.scale;
       const stageX=(0-view.x)/s, stageY=(0-view.y)/s;
       const stageW=canvas.width/s, stageH=canvas.height/s;
@@ -500,7 +499,7 @@ const back =createEditor('back');
 function updateModeLabels(){
   if(isBadge()){
     document.getElementById('frontPreviewLabel').textContent='完成見本（缶バッジ Ø58mm）';
-    document.getElementById('frontPreviewCap').textContent='円形に切り抜かれた仕上がりの見た目です';
+    document.getElementById('frontPreviewCap').textContent='点線の丸が缶バッジの表面の目安です。送信される画像は、丸の外側も含みます';
     return;
   }
   const cap = borderMode==='フチあり'
@@ -538,7 +537,7 @@ function applyProductType(){
     : 'STEP 2 — 表面（おもて）の画像';
   document.getElementById('frontSideTitle').textContent = badge ? '画像' : '表面';
   document.getElementById('frontCropHint').textContent = badge
-    ? '円形（Ø58mm）に合わせて調整'
+    ? '点線の丸（Ø58mm）を目安に調整'
     : '縦向き（54×72mm）に合わせて調整';
   document.getElementById('frontHint').innerHTML = badge ? BADGE_HINT : KEYCHAIN_HINT;
   document.getElementById('frontFileLabel').textContent =
@@ -556,6 +555,8 @@ function applyProductType(){
   const preview=document.getElementById('frontPreview');
   stage.classList.toggle('circular', badge);
   preview.classList.toggle('circular', badge);
+  const guide=document.getElementById('frontGuide');
+  guide.style.width=guide.style.height=(BADGE_GUIDE_RATIO*100)+'%';
 
   updateModeLabels();
   // レイアウト変更後にステージサイズを合わせ直す

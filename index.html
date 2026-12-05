@@ -203,8 +203,9 @@
     <label>お名前・ハンドルネーム</label>
     <input type="text" id="buyerName" name="name" autocomplete="name" placeholder="例：あくん">
 
-    <label>メールアドレス</label>
+    <label>メールアドレス（任意）</label>
     <input type="email" id="email" name="email" autocomplete="email" placeholder="例：you@example.com">
+    <p class="field-note">入力すると、受付番号とご注文の内容をメールでお送りします。</p>
 
     <label>備考・ご要望（任意）</label>
     <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
@@ -700,6 +701,7 @@ function showDone(res){
     html+='BOOTHのご注文と照合して製作します。';
   }
   html+='</div>';
+  if(res.mailSent) html+='<p class="field-note" style="margin-top:10px;">ご入力のメールアドレスに、<br>受付番号とご注文の内容をお送りしました。</p>';
   statusBox.innerHTML=html;
   submitBtn.textContent='送信済み';
   document.getElementById('newOrderBtn').style.display='block';

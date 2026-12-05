@@ -33,6 +33,9 @@ const PRICES = {
 
 const SQUARE_API_VERSION = '2025-01-23';
 
+// 受付完了メールの差出人名（送信元アドレスはこの GAS をデプロイした Google アカウント）
+const MAIL_FROM_NAME = 'a-kun-lab / おはツイ';
+
 // Square のアプリID・ロケーションID（公開してよい値）。Script Properties に値があればそちらを優先
 const SQUARE_IDS = {
   sandbox:    { appId: 'sandbox-sq0idb-R3Qb5OIv_0R3NTBW6y-Krw', locationId: 'LQGKERFQBD4YD' },
@@ -143,8 +146,25 @@ function handleSubmit_(data) {
     Logger.log('スプレッドシート記録に失敗しました: ' + logErr);
   }
 
+  // 4) 受付完了メール（メールアドレスがあるときだけ。送れなくても注文は成功扱い）
+  let mailSent = false;
+  if (isEmail_(data.email)) {
+    try {
+      const mail = buildConfirmationMail_({
+        name: data.name, receiptNo: receiptNo, productType: productType, mode: mode, method: method,
+        amount: amount, orderId: data.orderId, receiptUrl: payment ? (payment.receipt_url || '') : '',
+        nfcUrl: data.nfcUrl, note: data.note
+      });
+      MailApp.sendEmail({ to: String(data.email).trim(), subject: mail.subject, body: mail.body, name: MAIL_FROM_NAME });
+      mailSent = true;
+    } catch (mailErr) {
+      Logger.log('受付完了メールの送信に失敗しました: ' + mailErr);
+    }
+  }
+
   return jsonOut({
     status: 'ok',
+    mailSent: mailSent,
     receiptNo: receiptNo,
     paymentMethod: method,
     amount: method === 'booth' ? 0 : amount,
@@ -169,7 +189,7 @@ function createSquarePayment_(p) {
     reference_id: p.referenceId,
     note: String(p.note).slice(0, 500)
   };
-  if (p.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)) body.buyer_email_address = p.email;
+  if (isEmail_(p.email)) body.buyer_email_address = String(p.email).trim();
 
   const res = UrlFetchApp.fetch(squareBaseUrl_() + '/v2/payments', {
     method: 'post',
@@ -188,6 +208,70 @@ function createSquarePayment_(p) {
     return { ok: false, message: 'ステータス ' + json.payment.status };
   }
   return { ok: true, payment: json.payment };
+}
+
+function isEmail_(s) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim());
+}
+
+/** 受付完了メールの件名と本文（プレーンテキスト） */
+function buildConfirmationMail_(o) {
+  const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
+  const product = o.productType === '缶バッジ' ? '缶バッジ' : 'キーホルダー（' + o.mode + '）';
+  const lines = [
+    String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',
+    '',
+    'おはツイの画像受付フォームから、ご注文を受け付けました。',
+    'ご注文の内容は次のとおりです。',
+    '',
+    '受付番号：' + o.receiptNo,
+    '商品：' + product
+  ];
+  if (o.method === 'card') {
+    lines.push('お支払い方法：クレジットカード');
+    lines.push('お支払い金額：' + yen(o.amount) + '（お支払い済み）');
+    if (o.receiptUrl) lines.push('領収書：' + o.receiptUrl);
+  } else if (o.method === 'cash') {
+    lines.push('お支払い方法：現金（会場でお支払い）');
+    lines.push('お支払い金額：' + yen(o.amount) + '（未払い）');
+  } else {
+    lines.push('お支払い方法：BOOTH（ご注文済み）');
+    lines.push('BOOTHの注文番号：' + String(o.orderId || '').trim());
+  }
+  if (o.nfcUrl) lines.push('キーホルダーにかざしたとき開くURL：' + o.nfcUrl);
+  if (o.note) lines.push('備考：' + o.note);
+  lines.push('');
+  if (o.method === 'cash') {
+    lines.push('会場でこの受付番号をスタッフに伝えて、' + yen(o.amount) + ' を現金でお支払いください。');
+    lines.push('');
+  } else if (o.method === 'booth') {
+    lines.push('BOOTHのご注文と照合して製作します。');
+    lines.push('');
+  }
+  lines.push('このメールは、受付フォームから送信したときに自動でお送りしています。');
+  lines.push('');
+  lines.push(MAIL_FROM_NAME);
+  return {
+    subject: '【おはツイ】ご注文を受け付けました（受付番号 ' + o.receiptNo + '）',
+    body: lines.join('\n')
+  };
+}
+
+/**
+ * 受付完了メールの見本を自分宛てに送る。メール送信の権限を承認するときにも使う
+ * （スクリプトエディタでこの関数を選んで「実行」）。
+ */
+function sendTestMail() {
+  const me = Session.getEffectiveUser().getEmail();
+  ['card', 'cash'].forEach(function (method) {
+    const mail = buildConfirmationMail_({
+      name: 'テスト', receiptNo: '000000-TEST', productType: 'キーホルダー', mode: 'フチあり', method: method,
+      amount: PRICES['キーホルダー'], orderId: '', receiptUrl: method === 'card' ? 'https://squareup.com/receipt/preview/xxxx' : '',
+      nfcUrl: 'https://example.com/', note: ''
+    });
+    MailApp.sendEmail({ to: me, subject: '[見本] ' + mail.subject, body: mail.body, name: MAIL_FROM_NAME });
+  });
+  Logger.log('見本を ' + me + ' に送りました');
 }
 
 function squareBaseUrl_() {

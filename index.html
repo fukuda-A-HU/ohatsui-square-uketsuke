@@ -208,9 +208,6 @@
     <label>備考・ご要望（任意）</label>
     <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
 
-    <div class="note" id="formNote">
-      ※ <b>表面・裏面の2枚とも</b>設定してから送信してください。
-    </div>
   </div>
 
   <!-- ===== お支払い方法 ===== -->
@@ -551,9 +548,6 @@ function applyProductType(){
   document.getElementById('payStepLabel').textContent = badge ? 'STEP 3 — お支払い方法' : 'STEP 6 — お支払い方法';
   document.getElementById('termsStepLabel').textContent = badge ? 'STEP 4 — 画像使用に関する注意事項' : 'STEP 7 — 画像使用に関する注意事項';
   updatePayUI();
-  document.getElementById('formNote').innerHTML = badge
-    ? '※ 缶バッジは<b>片面のみ</b>です。円形に合わせて調整してから送信してください。フチあり／なしの設定はありません。'
-    : '※ <b>表面・裏面の2枚とも</b>設定してから送信してください。';
 
   const stage=document.getElementById('frontStage');
   const preview=document.getElementById('frontPreview');

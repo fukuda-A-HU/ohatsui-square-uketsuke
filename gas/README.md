@@ -51,3 +51,21 @@ Script Properties の `SQUARE_ENV` を `production` にし、`SQUARE_ACCESS_TOKE
 スプレッドシート列：日時 / 受付番号 / お名前 / BOOTH注文番号 / メール / 備考 / 表URL / 裏URL / フチ設定 / NFC URL / 商品タイプ / 支払い方法 / 金額 / Square決済ID / 決済ステータス / Squareレシート
 
 現金払いは「未収」と記録されるので、会場で受付番号と照らし合わせて受け取ってください。
+
+## 印刷アプリとの連携（管理 API）
+
+[photo-layout-web-print](https://github.com/fukuda-A-HU/photo-layout-web-print) の Android アプリ `qx20_print_app` が、受付一覧と画像を取り、SELPHY QX20 で印刷したら記録用スプレッドシートの「印刷状況」列に書き戻します。
+
+1. Script Properties に `ADMIN_PASSWORD` を追加する（受付ページの `ACCESS_PASSWORD` とは別の値）
+2. 「デプロイ」→「デプロイを管理」→ 既存のデプロイを編集 →「バージョン：新バージョン」でデプロイする（`/exec` の URL は変わらない）
+3. アプリの設定に `/exec` の URL と `ADMIN_PASSWORD` を入れる
+
+管理 API は受付期間に関係なく使えます。`ADMIN_PASSWORD` が未設定なら、すべて拒否します。
+
+| action | 入力 | 返すもの |
+| --- | --- | --- |
+| `admin_list` | — | 受付一覧（行番号、受付番号、お名前、備考、商品タイプ、フチ設定、支払い、表・裏の Drive ファイル ID、印刷状況）。メールアドレスと決済 ID は返さない |
+| `admin_image` | `fileId` | 画像の base64。受付フォルダの中のファイルだけ |
+| `admin_mark` | `row`, `receiptNo`, `text` | 「印刷状況」列に書き込む。受付番号が行と一致しないときは書かない |
+
+どれも `{"action": "...", "adminPassword": "..."}` を POST します。「印刷状況」列は、初めて使ったときに見出しを足します。

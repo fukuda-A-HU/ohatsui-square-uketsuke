@@ -193,20 +193,20 @@
   <div class="card" id="nfcCard">
     <p class="step" id="nfcStepLabel">STEP 4 — キーホルダーにかざしたとき開くURL</p>
     <label>URL（任意）</label>
-    <input type="url" id="nfcUrl" placeholder="https://example.com/...">
+    <input type="url" id="nfcUrl" name="nfc-url" autocomplete="url" placeholder="https://example.com/...">
     <p class="char-counter" id="nfcUrlCounter">0 / 130</p>
   </div>
 
   <div class="card" id="formCard">
     <p class="step" id="formStepLabel">STEP 5 — ご注文情報</p>
     <label>お名前・ハンドルネーム</label>
-    <input type="text" id="buyerName" placeholder="例：あくん">
+    <input type="text" id="buyerName" name="name" autocomplete="name" placeholder="例：あくん">
 
     <label>メールアドレス</label>
-    <input type="email" id="email" placeholder="例：you@example.com">
+    <input type="email" id="email" name="email" autocomplete="email" placeholder="例：you@example.com">
 
     <label>備考・ご要望（任意）</label>
-    <textarea id="note" placeholder="トリミング位置のご希望など"></textarea>
+    <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
 
     <div class="note" id="formNote">
       ※ <b>表面・裏面の2枚とも</b>設定してから送信してください。
@@ -234,7 +234,7 @@
 
     <div id="orderIdWrap" style="display:none;">
       <label>BOOTHの注文番号 <span class="req">必須</span></label>
-      <input type="text" id="orderId" placeholder="例：12345678">
+      <input type="text" id="orderId" name="booth-order-id" autocomplete="off" inputmode="numeric" placeholder="例：12345678">
       <p class="field-note">購入完了画面に表示される注文番号です。</p>
     </div>
   </div>

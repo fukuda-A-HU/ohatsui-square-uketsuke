@@ -94,6 +94,7 @@
     color:var(--text);font-weight:400;text-align:center;}
   .receipt .no{font-size:28px;font-weight:800;letter-spacing:.08em;color:var(--text);margin:4px 0;}
   #status{white-space:pre-line;}
+  #newOrderBtn{background:var(--accent2);margin-top:12px;}
 </style>
 </head>
 <body>
@@ -270,6 +271,7 @@
 
     <button class="primary" id="submitBtn" type="button" disabled>この画像で送信する</button>
     <div id="status"></div>
+    <button class="primary" id="newOrderBtn" type="button" style="display:none;">別の注文を入力する</button>
   </div>
 
   <p style="text-align:center;color:var(--muted);font-size:12px;">a-kun-lab / おはツイ</p>
@@ -700,7 +702,17 @@ function showDone(res){
   html+='</div>';
   statusBox.innerHTML=html;
   submitBtn.textContent='送信済み';
+  document.getElementById('newOrderBtn').style.display='block';
 }
+
+/* 「別の注文を入力する」：入力内容をすべて消して最初の状態から入力し直す。
+   ページを読み込み直すと画像・カード入力欄・同意チェックもまとめて初期化される（パスワードは同じタブ内で保持） */
+document.getElementById('newOrderBtn').addEventListener('click',()=>{
+  document.querySelectorAll('input[type=text],input[type=email],input[type=url],textarea').forEach(el=>{el.value='';});
+  document.querySelectorAll('input[type=file]').forEach(el=>{el.value='';});
+  window.scrollTo(0,0);
+  location.reload();
+});
 
 submitBtn.addEventListener('click',async()=>{
   if(!agreeTerms.checked){alert('「画像使用に関する注意事項」に同意してください');return;}

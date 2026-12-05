@@ -34,7 +34,7 @@ const PRICES = {
 const SQUARE_API_VERSION = '2025-01-23';
 
 // 受付完了メールの差出人名（送信元アドレスはこの GAS をデプロイした Google アカウント）
-const MAIL_FROM_NAME = 'a-kun-lab / おはツイ';
+const MAIL_FROM_NAME = 'A-kun Factory';
 
 // Square のアプリID・ロケーションID（公開してよい値）。Script Properties に値があればそちらを優先
 const SQUARE_IDS = {
@@ -221,7 +221,7 @@ function buildConfirmationMail_(o) {
   const lines = [
     String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',
     '',
-    'おはツイの画像受付フォームから、ご注文を受け付けました。',
+    'A-kun Factory の画像受付フォームから、ご注文を受け付けました。',
     'ご注文の内容は次のとおりです。',
     '',
     '受付番号：' + o.receiptNo,
@@ -252,7 +252,7 @@ function buildConfirmationMail_(o) {
   lines.push('');
   lines.push(MAIL_FROM_NAME);
   return {
-    subject: '【おはツイ】ご注文を受け付けました（受付番号 ' + o.receiptNo + '）',
+    subject: '【A-kun Factory】ご注文を受け付けました（受付番号 ' + o.receiptNo + '）',
     body: lines.join('\n')
   };
 }

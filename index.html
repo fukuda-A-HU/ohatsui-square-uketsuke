@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>おはツイ 画像受付フォーム</title>
+<title>A-kun Factory 画像受付フォーム</title>
 <style>
   :root{
     --accent:#ff6b6b; --accent2:#4aa3c7; --bg:#eef6f4; --card:#ffffff;
@@ -100,7 +100,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1 id="pageTitle">おはツイキーホルダー 画像受付</h1>
+    <h1 id="pageTitle">A-kun Factory キーホルダー 画像受付</h1>
     <p id="pageLead">キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください</p>
   </header>
 
@@ -275,7 +275,7 @@
     <button class="primary" id="newOrderBtn" type="button" style="display:none;">別の注文を入力する</button>
   </div>
 
-  <p style="text-align:center;color:var(--muted);font-size:12px;">a-kun-lab / おはツイ</p>
+  <p style="text-align:center;color:var(--muted);font-size:12px;">A-kun Factory</p>
 </div>
 
 <script>
@@ -523,8 +523,8 @@ document.querySelectorAll('input[name="borderMode"]').forEach(r=>{
 function applyProductType(){
   const badge=isBadge();
   document.getElementById('pageTitle').textContent = badge
-    ? 'おはツイ缶バッジ 画像受付'
-    : 'おはツイキーホルダー 画像受付';
+    ? 'A-kun Factory 缶バッジ 画像受付'
+    : 'A-kun Factory キーホルダー 画像受付';
   document.getElementById('pageLead').innerHTML = badge
     ? '缶バッジ用の画像をアップロードしてください（<b>片面・円形 Ø58mm</b>）'
     : 'キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください';

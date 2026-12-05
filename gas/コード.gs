@@ -13,6 +13,7 @@
  *   ACCESS_PASSWORD      … 受付ページのパスワード（ページ側と同じもの）
  *   SQUARE_ACCESS_TOKEN  … Square アクセストークン（絶対に公開しない）
  *   SQUARE_ENV           … 'production' にすると本番。未設定なら sandbox
+ *   ADMIN_PASSWORD       … 印刷アプリ（qx20_print_app）用の管理パスワード。未設定なら管理 API は使えない
  * アプリID・ロケーションIDは下の SQUARE_IDS に記載（Script Properties の SQUARE_APP_ID / SQUARE_LOCATION_ID で上書き可）
  */
 
@@ -53,6 +54,11 @@ function doGet() {
 function doPost(e) {
   try {
     const data = JSON.parse(e.postData.contents);
+
+    // 印刷アプリ用の管理 API。受付期間に関係なく、ADMIN_PASSWORD で守る
+    if (String(data.action || '').indexOf('admin_') === 0) {
+      return handleAdmin_(data);
+    }
 
     if (!checkPassword_(data.password)) {
       return jsonOut({ status: 'error', code: 'auth', message: 'パスワードが違います' });
@@ -341,6 +347,113 @@ function getLogSheet_() {
   return sheet;
 }
 
+// ───────────── 印刷アプリ用の管理 API ─────────────
+// photo-layout-web-print の Android アプリ（qx20_print_app）が、受付一覧と画像を取り、
+// 印刷したら「印刷状況」列に書き戻すために使う。
+// Script Properties の ADMIN_PASSWORD が未設定なら、すべて拒否する。
+
+const PRINT_STATUS_HEADER = '印刷状況';
+
+function handleAdmin_(data) {
+  const expected = PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD');
+  if (!expected || String(data.adminPassword || '') !== expected) {
+    return jsonOut({ status: 'error', code: 'auth', message: '管理用パスワードが違います' });
+  }
+  if (data.action === 'admin_list') return jsonOut(adminList_());
+  if (data.action === 'admin_image') return jsonOut(adminImage_(String(data.fileId || '')));
+  if (data.action === 'admin_mark') return jsonOut(adminMark_(Number(data.row), String(data.receiptNo || ''), String(data.text || '')));
+  return jsonOut({ status: 'error', message: '不明な操作です' });
+}
+
+/** 「印刷状況」列の列番号（1始まり）。無ければ見出しを足す */
+function printStatusColumn_(sheet) {
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const idx = header.indexOf(PRINT_STATUS_HEADER);
+  if (idx >= 0) return idx + 1;
+  sheet.getRange(1, lastCol + 1).setValue(PRINT_STATUS_HEADER);
+  return lastCol + 1;
+}
+
+function driveFileId_(url) {
+  const m = String(url || '').match(/\/d\/([\w-]{20,})/) || String(url || '').match(/[?&]id=([\w-]{20,})/);
+  return m ? m[1] : '';
+}
+
+/** 受付一覧。メールアドレスと決済IDは返さない */
+function adminList_() {
+  const sheet = getLogSheet_();
+  const statusCol = printStatusColumn_(sheet);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { status: 'ok', orders: [] };
+  const values = sheet.getRange(1, 1, lastRow, sheet.getLastColumn()).getValues();
+  const header = values[0];
+  const col = (name) => header.indexOf(name);
+  const orders = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    const receiptNo = String(r[col('受付番号')] || '');
+    if (!receiptNo) continue;
+    const at = r[col('日時')];
+    orders.push({
+      row: i + 1,
+      at: at instanceof Date ? at.toISOString() : String(at || ''),
+      receiptNo: receiptNo,
+      name: String(r[col('お名前')] || ''),
+      note: String(r[col('備考')] || ''),
+      productType: String(r[col('商品タイプ')] || ''),
+      mode: String(r[col('フチ設定')] || ''),
+      payment: String(r[col('支払い方法')] || ''),
+      paymentStatus: String(r[col('決済ステータス')] || ''),
+      frontId: driveFileId_(r[col('表URL')]),
+      backId: driveFileId_(r[col('裏URL')]),
+      printStatus: String(r[statusCol - 1] || '')
+    });
+  }
+  return { status: 'ok', orders: orders };
+}
+
+/** 受付フォルダの中の画像だけを base64 で返す（他の Drive ファイルは読ませない） */
+function adminImage_(fileId) {
+  if (!/^[\w-]{20,}$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
+  const file = DriveApp.getFileById(fileId);
+  const folderId = getUploadFolder_().getId();
+  let inFolder = false;
+  const parents = file.getParents();
+  while (parents.hasNext()) {
+    if (parents.next().getId() === folderId) { inFolder = true; break; }
+  }
+  if (!inFolder) return { status: 'error', message: '受付フォルダの画像ではありません' };
+  const blob = file.getBlob();
+  return {
+    status: 'ok',
+    fileId: fileId,
+    name: file.getName(),
+    mimeType: blob.getContentType(),
+    data: Utilities.base64Encode(blob.getBytes())
+  };
+}
+
+/** 「印刷状況」列に書き込む。行がずれていないか受付番号で確かめる */
+function adminMark_(row, receiptNo, text) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getLogSheet_();
+    if (!(row >= 2 && row <= sheet.getLastRow())) return { status: 'error', message: '行番号が範囲外です' };
+    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const receiptCol = header.indexOf('受付番号') + 1;
+    const actual = String(sheet.getRange(row, receiptCol).getValue() || '');
+    if (actual !== receiptNo) return { status: 'error', message: '受付番号が一致しません（行が変わった可能性があります）' };
+    const statusCol = printStatusColumn_(sheet);
+    const value = text.slice(0, 200) || ('印刷済み ' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'));
+    sheet.getRange(row, statusCol).setValue(value);
+    return { status: 'ok', row: row, printStatus: value };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function jsonOut(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -352,6 +465,7 @@ function jsonOut(obj) {
 function setupProperties() {
   const values = {
     ACCESS_PASSWORD: '',      // 受付ページと同じパスワード
+    ADMIN_PASSWORD: '',       // 印刷アプリ用（受付ページとは別の値にする）
     SQUARE_ENV: '',           // 'sandbox' または 'production'
     SQUARE_APP_ID: '',
     SQUARE_LOCATION_ID: '',

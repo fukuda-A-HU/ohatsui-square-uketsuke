@@ -25,10 +25,11 @@ Sandbox で試すときはテストカード `4111 1111 1111 1111`（有効期�
    | プロパティ | 値 |
    | --- | --- |
    | `ACCESS_PASSWORD` | 入口と同じパスワード |
-   | `SQUARE_ENV` | `sandbox`（本番は `production`） |
-   | `SQUARE_APP_ID` | Application ID |
-   | `SQUARE_LOCATION_ID` | Location ID |
    | `SQUARE_ACCESS_TOKEN` | Access token |
+
+   Sandbox の Application ID / Location ID は `コード.gs` の `SQUARE_IDS` に記入済み。
+   本番にするときは `SQUARE_ENV` を `production` にして、`SQUARE_IDS.production` を埋める
+   （または `SQUARE_APP_ID` / `SQUARE_LOCATION_ID` プロパティで上書き）。
 
 4. エディタで `doGet` を1回実行して権限（Drive / スプレッドシート / 外部サービスへの接続）を承認する
 5. 「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」、実行ユーザー「自分」、アクセス「全員」でデプロイ
@@ -38,7 +39,7 @@ clasp を使う場合は、リポジトリのルートで `npx @google/clasp log
 
 ## 本番に切り替える
 
-Script Properties の `SQUARE_ENV` を `production` にし、`SQUARE_APP_ID` / `SQUARE_LOCATION_ID` / `SQUARE_ACCESS_TOKEN` を本番の値に差し替えるだけです（再デプロイは不要）。ページ側は GAS から環境を受け取って、本番用の SDK を自動で読み込みます。
+Script Properties の `SQUARE_ENV` を `production` にし、`SQUARE_ACCESS_TOKEN` を本番の値に、`SQUARE_APP_ID` / `SQUARE_LOCATION_ID` プロパティに本番の ID を入れるだけです（再デプロイは不要）。ページ側は GAS から環境を受け取って、本番用の SDK を自動で読み込みます。
 
 ## 設定項目（`コード.gs` 冒頭）
 

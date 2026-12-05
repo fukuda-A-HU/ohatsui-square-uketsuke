@@ -11,10 +11,9 @@
  *
  * 秘密情報はコードに書かず、Script Properties に入れます（gas/README.md 参照）:
  *   ACCESS_PASSWORD      … 受付ページのパスワード（ページ側と同じもの）
- *   SQUARE_ENV           … 'sandbox' または 'production'
- *   SQUARE_APP_ID        … Square アプリケーションID（sandbox-sq0idb-... / sq0idp-...）
- *   SQUARE_LOCATION_ID   … Square ロケーションID
  *   SQUARE_ACCESS_TOKEN  … Square アクセストークン（絶対に公開しない）
+ *   SQUARE_ENV           … 'production' にすると本番。未設定なら sandbox
+ * アプリID・ロケーションIDは下の SQUARE_IDS に記載（Script Properties の SQUARE_APP_ID / SQUARE_LOCATION_ID で上書き可）
  */
 
 // ▼▼▼ 設定 ▼▼▼
@@ -33,6 +32,12 @@ const PRICES = {
 };
 
 const SQUARE_API_VERSION = '2025-01-23';
+
+// Square のアプリID・ロケーションID（公開してよい値）。Script Properties に値があればそちらを優先
+const SQUARE_IDS = {
+  sandbox:    { appId: 'sandbox-sq0idb-R3Qb5OIv_0R3NTBW6y-Krw', locationId: 'LQGKERFQBD4YD' },
+  production: { appId: '', locationId: '' }
+};
 // ▲▲▲ 設定 ▲▲▲
 
 const PAYMENT_LABELS = { card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み' };
@@ -152,7 +157,7 @@ function handleSubmit_(data) {
 function createSquarePayment_(p) {
   const props = PropertiesService.getScriptProperties();
   const token = props.getProperty('SQUARE_ACCESS_TOKEN');
-  const locationId = props.getProperty('SQUARE_LOCATION_ID');
+  const locationId = squareIds_().locationId;
   if (!token || !locationId) return { ok: false, message: '決済の設定が未完了です（管理者にお問い合わせください）' };
 
   const body = {
@@ -188,6 +193,14 @@ function createSquarePayment_(p) {
 function squareBaseUrl_() {
   return isProduction_() ? 'https://connect.squareup.com' : 'https://connect.squareupsandbox.com';
 }
+function squareIds_() {
+  const props = PropertiesService.getScriptProperties();
+  const d = SQUARE_IDS[isProduction_() ? 'production' : 'sandbox'];
+  return {
+    appId: props.getProperty('SQUARE_APP_ID') || d.appId,
+    locationId: props.getProperty('SQUARE_LOCATION_ID') || d.locationId
+  };
+}
 function isProduction_() {
   return PropertiesService.getScriptProperties().getProperty('SQUARE_ENV') === 'production';
 }
@@ -195,8 +208,9 @@ function isProduction_() {
 /** ブラウザに渡してよい情報だけ（アプリID・ロケーションIDは公開前提の値。アクセストークンは返さない） */
 function publicConfig_() {
   const props = PropertiesService.getScriptProperties();
-  const appId = props.getProperty('SQUARE_APP_ID') || '';
-  const locationId = props.getProperty('SQUARE_LOCATION_ID') || '';
+  const ids = squareIds_();
+  const appId = ids.appId;
+  const locationId = ids.locationId;
   return {
     status: 'ok',
     prices: PRICES,

@@ -693,13 +693,13 @@ function newIdempotencyKey(){
 
 function showDone(res){
   statusBox.className='ok';
-  let html='✓ 送信が完了しました！ご注文ありがとうございます。';
+  let html='✓ 送信が完了しました！<br>ご注文ありがとうございます。';
   html+='<div class="receipt">受付番号<div class="no">'+res.receiptNo+'</div>';
   if(res.paymentMethod==='card'){
-    html+='カードでのお支払い（'+yen(res.amount)+'）が完了しました。';
+    html+='カードでのお支払い（'+yen(res.amount)+'）が<br>完了しました。';
     if(res.receiptUrl) html+='<br><a href="'+res.receiptUrl+'" target="_blank" rel="noopener">Square の領収書を見る</a>';
   }else if(res.paymentMethod==='cash'){
-    html+='<b>会場でこの受付番号をスタッフに伝え、'+yen(res.amount)+' を現金でお支払いください。</b><br>この画面のスクリーンショットを保存しておくと便利です。';
+    html+='<b>会場でこの受付番号をスタッフに伝え、<br>'+yen(res.amount)+' を現金でお支払いください。</b><br><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else{
     html+='BOOTHのご注文と照合して製作します。';
   }
@@ -760,7 +760,7 @@ submitBtn.addEventListener('click',async()=>{
       payload.idempotencyKey=newIdempotencyKey();
     }
     statusBox.className='load';
-    statusBox.textContent = paymentMethod==='card' ? '決済と送信を処理中… 画面を閉じずにお待ちください' : '送信中… しばらくお待ちください';
+    statusBox.textContent = paymentMethod==='card' ? '決済と送信を処理中…\n画面を閉じずにお待ちください' : '送信中…\nしばらくお待ちください';
     const res=await postJSON(payload);
     if(res.status!=='ok'){
       if(res.code==='closed'){ showClosed(); return; }
@@ -769,7 +769,7 @@ submitBtn.addEventListener('click',async()=>{
     showDone(res);
   }catch(err){
     statusBox.className='err';
-    statusBox.textContent='✗ 送信に失敗しました：'+err.message+'\n内容を確認して、もう一度お試しください。';
+    statusBox.textContent='✗ 送信に失敗しました\n'+err.message+'\n\n内容を確認して、もう一度お試しください。';
     submitBtn.disabled=false;
   }
 });

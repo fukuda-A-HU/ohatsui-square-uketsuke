@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>おはツイ 画像受付フォーム</title>
+<style>
+  :root{
+    --accent:#ff6b6b; --accent2:#4aa3c7; --bg:#eef6f4; --card:#ffffff;
+    --text:#2d3748; --muted:#6b7280; --line:#e2e8f0; --ok:#2f9e6f;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    background:var(--bg);color:var(--text);line-height:1.6;}
+  .wrap{max-width:560px;margin:0 auto;padding:20px 16px 60px;}
+  header{text-align:center;margin-bottom:18px;}
+  header .badge{display:inline-block;background:var(--accent);color:#fff;font-weight:700;
+    font-size:13px;padding:4px 14px;border-radius:20px;letter-spacing:.05em;}
+  header h1{font-size:22px;margin:12px 0 4px;}
+  header p{margin:0;color:var(--muted);font-size:14px;}
+  .card{background:var(--card);border-radius:16px;padding:20px;margin-bottom:16px;
+    box-shadow:0 4px 16px rgba(40,60,80,.06);}
+  .step{font-size:13px;font-weight:700;color:var(--accent2);margin:0 0 10px;}
+  .side-title{font-size:16px;font-weight:700;margin:0 0 4px;}
+  .side-title small{font-weight:400;color:var(--muted);font-size:12px;}
+  label{display:block;font-weight:700;font-size:14px;margin:14px 0 6px;}
+  input[type=text],input[type=email],input[type=url],textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
+    border-radius:10px;font-size:15px;font-family:inherit;background:#fafbfc;}
+  textarea{resize:vertical;min-height:70px;}
+  .filebtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+    padding:28px 12px;border:2px dashed var(--line);border-radius:12px;background:#fafbfc;
+    color:var(--muted);font-weight:700;cursor:pointer;text-align:center;}
+  .filebtn:hover{background:#f0f4f8;}
+  input[type=file]{display:none;}
+  .cropwrap{display:none;margin-top:8px;}
+  /* ステージ＝仕上がりサイズ。キーホルダーは 54×72mm、缶バッジは円形 Ø58mm */
+  .stage{position:relative;width:100%;aspect-ratio:54/72;background:#1b2733;border-radius:12px;
+    overflow:hidden;touch-action:none;cursor:grab;}
+  .stage.circular{aspect-ratio:1/1;border-radius:50%;max-width:320px;margin:0 auto;}
+  .stage canvas{position:absolute;top:0;left:0;width:100%;height:100%;}
+  .controls{display:flex;align-items:center;gap:10px;margin-top:12px;}
+  .controls span{font-size:12px;color:var(--muted);white-space:nowrap;}
+  input[type=range]{flex:1;accent-color:var(--accent);}
+  .hint{font-size:12px;color:var(--muted);margin:6px 0 0;}
+  .modes{display:flex;flex-direction:column;gap:8px;margin-top:6px;}
+  .modes label{display:flex;align-items:center;gap:10px;margin:0;font-weight:700;font-size:14px;
+    padding:11px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:#fafbfc;}
+  .modes input{accent-color:var(--accent);width:18px;height:18px;flex:none;}
+  .modes small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px;}
+  .product-modes{display:flex;gap:8px;margin-top:6px;}
+  .product-modes label{flex:1;justify-content:center;text-align:center;}
+  /* 完成見本（印刷モード反映）プレビュー */
+  .preview-wrap{margin-top:16px;text-align:center;}
+  .preview-label{font-size:12px;font-weight:700;color:var(--accent2);margin:0 0 8px;}
+  .preview{width:100%;max-width:200px;aspect-ratio:54/85;background:#fff;border:1px solid var(--line);
+    border-radius:0;box-shadow:0 3px 12px rgba(40,60,80,.14);display:inline-block;vertical-align:top;}
+  .preview.circular{aspect-ratio:1/1;border-radius:50%;max-width:180px;background:#1b2733;border:none;}
+  .preview-cap{font-size:11px;color:var(--muted);margin:6px 0 0;}
+  button.primary{width:100%;padding:14px;border:none;border-radius:12px;background:var(--accent);
+    color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px;}
+  button.primary:disabled{background:#cbd5e0;cursor:not-allowed;}
+  button.ghost{background:none;border:1px solid var(--line);color:var(--muted);border-radius:10px;
+    padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;}
+  .req{color:var(--accent);font-size:12px;}
+  .field-note{font-size:12px;color:var(--muted);margin:6px 0 0;}
+  .char-counter{font-size:12px;color:var(--muted);text-align:right;margin-top:4px;}
+  .char-counter.over{color:var(--accent);}
+  .note{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;
+    font-size:12.5px;color:#9a5b1e;margin-top:10px;}
+  #status{display:none;text-align:center;padding:18px;border-radius:12px;font-weight:700;margin-top:8px;}
+  #status.ok{display:block;background:#e8f7ef;color:var(--ok);}
+  #status.err{display:block;background:#fdecec;color:#c0392b;}
+  #status.load{display:block;background:#eef2ff;color:#4a5bd0;}
+  .config-warn{background:#fdecec;border:1px solid #f5b5b5;color:#c0392b;border-radius:10px;
+    padding:10px 12px;font-size:12.5px;margin-bottom:14px;}
+  /* 画像使用の注意事項（受付画面内に統合） */
+  .terms-lead{margin:0 0 4px;font-size:14px;}
+  .terms-h{font-size:15px;font-weight:700;margin:16px 0 4px;color:var(--text);}
+  .card ul.terms-list{margin:6px 0 4px;padding-left:22px;}
+  .card ul.terms-list li{margin:6px 0;font-size:13.5px;}
+  .terms-agree{display:flex;align-items:flex-start;gap:10px;margin:16px 0 0;padding:12px;
+    border:2px solid var(--accent2);border-radius:12px;background:#f0f8fb;cursor:pointer;
+    font-weight:700;font-size:14px;}
+  .terms-agree.done{border-color:var(--ok);background:#eef9f2;color:var(--ok);}
+  .terms-agree input{accent-color:var(--accent);width:20px;height:20px;flex:none;margin-top:1px;}
+  /* お支払い */
+  .price-line{font-size:15px;margin:0 0 6px;}
+  .price-line b{font-size:22px;color:var(--accent);}
+  .price-line small{color:var(--muted);font-size:12px;}
+  #cardWrap{margin-top:14px;}
+  #card-container{min-height:90px;}
+  .modes label.disabled{opacity:.5;cursor:not-allowed;}
+  .receipt{background:#fff;border:2px dashed var(--ok);border-radius:12px;padding:14px;margin-top:10px;
+    color:var(--text);font-weight:400;text-align:center;}
+  .receipt .no{font-size:28px;font-weight:800;letter-spacing:.08em;color:var(--text);margin:4px 0;}
+  #status{white-space:pre-line;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="pageTitle">おはツイキーホルダー 画像受付</h1>
+    <p id="pageLead">キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください</p>
+  </header>
+
+  <div id="configWarn" class="config-warn" style="display:none;">
+    ⚠ 送信先（Google Apps Script）が未設定です。管理者はファイル冒頭の <b>ENDPOINT_URL</b> を設定してください。
+  </div>
+
+  <!-- ===== 商品タイプ ===== -->
+  <div class="card">
+    <p class="step">STEP 0 — 商品を選ぶ</p>
+    <p class="side-title">商品タイプ</p>
+    <div class="modes product-modes">
+      <label><input type="radio" name="productType" value="キーホルダー" checked>
+        <span>キーホルダー<small>両面・縦向き 54×72mm</small></span></label>
+      <label><input type="radio" name="productType" value="缶バッジ">
+        <span>缶バッジ<small>片面・円形 Ø58mm</small></span></label>
+    </div>
+  </div>
+
+  <!-- ===== 印刷方法の選択（キーホルダーのみ） ===== -->
+  <div class="card" id="borderCard">
+    <p class="step" id="borderStepLabel">STEP 1 — 印刷方法を選ぶ</p>
+    <p class="side-title">仕上げ <small>下の完成見本に反映されます</small></p>
+    <div class="modes">
+      <label><input type="radio" name="borderMode" value="フチあり" checked>
+        <span>フチあり<small>写真のまわりに白いフチを付けて印刷</small></span></label>
+      <label><input type="radio" name="borderMode" value="フチなし">
+        <span>フチなし<small>写真を用紙の端まで印刷。<b>製造上のずれで端が数mm切れることがあります</b>（塗り足し3mmを含めて処理）</small></span></label>
+    </div>
+  </div>
+
+  <!-- ===== 表面 ===== -->
+  <div class="card" id="frontCard">
+    <p class="step" id="frontStepLabel">STEP 2 — 表面（おもて）の画像</p>
+    <p class="side-title" id="frontSideTitle">表面</p>
+    <label class="filebtn" for="frontFileInput" id="frontFileLabel">
+      📷 表面の画像を選択（タップ）
+    </label>
+    <input type="file" id="frontFileInput" accept="image/*">
+
+    <div class="cropwrap" id="frontCropwrap">
+      <p class="step" style="margin-top:16px;" id="frontCropHint">縦向き（54×72mm）に合わせて調整</p>
+      <div class="stage" id="frontStage">
+        <canvas id="frontCanvas"></canvas>
+      </div>
+      <div class="controls">
+        <span>小</span>
+        <input type="range" id="frontZoom" min="1" max="4" step="0.01" value="1">
+        <span>大</span>
+        <button class="ghost" id="frontReset" type="button">リセット</button>
+      </div>
+      <p class="hint" id="frontHint">ドラッグで位置調整、スライダーで拡大縮小できます。<b>枠の中の画像がそのまま印刷されます。</b>「フチあり」を選ぶと周囲に白フチが付きます。下の<b>完成見本</b>で仕上がりを確認してください。大事な部分は端に寄せすぎないのがおすすめです。特にフチなしは端の数mmが製造誤差で切れることがあるので、大切な要素は中央寄りに置いてください。</p>
+      <div class="preview-wrap">
+        <p class="preview-label" id="frontPreviewLabel">完成見本</p>
+        <canvas class="preview" id="frontPreview"></canvas>
+        <p class="preview-cap" id="frontPreviewCap"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 裏面（キーホルダーのみ） ===== -->
+  <div class="card" id="backCard">
+    <p class="step" id="backStepLabel">STEP 3 — 裏面（うら）の画像</p>
+    <p class="side-title">裏面</p>
+    <label class="filebtn" for="backFileInput" id="backFileLabel">
+      📷 裏面の画像を選択（タップ）
+    </label>
+    <input type="file" id="backFileInput" accept="image/*">
+
+    <div class="cropwrap" id="backCropwrap">
+      <p class="step" style="margin-top:16px;">縦向き（54×72mm）に合わせて調整</p>
+      <div class="stage" id="backStage">
+        <canvas id="backCanvas"></canvas>
+      </div>
+      <div class="controls">
+        <span>小</span>
+        <input type="range" id="backZoom" min="1" max="4" step="0.01" value="1">
+        <span>大</span>
+        <button class="ghost" id="backReset" type="button">リセット</button>
+      </div>
+      <p class="hint">ドラッグで位置調整、スライダーで拡大縮小できます。<b>枠の中の画像がそのまま印刷されます。</b>「フチあり」を選ぶと周囲に白フチが付きます。下の<b>完成見本</b>で仕上がりを確認してください。大事な部分は端に寄せすぎないのがおすすめです。特にフチなしは端の数mmが製造誤差で切れることがあるので、大切な要素は中央寄りに置いてください。</p>
+      <div class="preview-wrap">
+        <p class="preview-label" id="backPreviewLabel">完成見本</p>
+        <canvas class="preview" id="backPreview"></canvas>
+        <p class="preview-cap" id="backPreviewCap"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== NFCタグに書き込むURL（キーホルダーのみ） ===== -->
+  <div class="card" id="nfcCard">
+    <p class="step" id="nfcStepLabel">STEP 4 — キーホルダーにかざしたとき開くURL</p>
+    <label>URL（任意）</label>
+    <input type="url" id="nfcUrl" placeholder="https://example.com/...">
+    <p class="char-counter" id="nfcUrlCounter">0 / 130</p>
+  </div>
+
+  <div class="card" id="formCard">
+    <p class="step" id="formStepLabel">STEP 5 — ご注文情報</p>
+    <label>お名前・ハンドルネーム</label>
+    <input type="text" id="buyerName" placeholder="例：あくん">
+
+    <label>メールアドレス</label>
+    <input type="email" id="email" placeholder="例：you@example.com">
+
+    <label>備考・ご要望（任意）</label>
+    <textarea id="note" placeholder="トリミング位置のご希望など"></textarea>
+
+    <div class="note" id="formNote">
+      ※ <b>表面・裏面の2枚とも</b>設定してから送信してください。
+    </div>
+  </div>
+
+  <!-- ===== お支払い方法 ===== -->
+  <div class="card" id="payCard">
+    <p class="step" id="payStepLabel">STEP 6 — お支払い方法</p>
+    <p class="price-line">お支払い金額 <b id="priceLabel">—</b> <small>（税込）</small></p>
+    <div class="modes" id="paymentModes">
+      <label id="payCardOption"><input type="radio" name="paymentMethod" value="card" checked>
+        <span>クレジットカードで今すぐ支払う<small>Square の安全な決済画面で処理します</small></span></label>
+      <label><input type="radio" name="paymentMethod" value="cash">
+        <span>現金で支払う（会場）<small>送信後に表示される<b>受付番号</b>をスタッフに伝えてお支払いください</small></span></label>
+      <label><input type="radio" name="paymentMethod" value="booth">
+        <span>BOOTHで注文済み<small>BOOTHの注文番号をご入力ください</small></span></label>
+    </div>
+
+    <div id="cardWrap">
+      <div id="sandboxNote" class="note" style="display:none;">テストモード（Sandbox）：実際には請求されません。テストカード 4111 1111 1111 1111 / 有効期限は未来の日付 / CVV 111 などで試せます。</div>
+      <div id="card-container"></div>
+      <p class="field-note" id="cardStatus">カード入力欄を読み込み中…</p>
+    </div>
+
+    <div id="orderIdWrap" style="display:none;">
+      <label>BOOTHの注文番号 <span class="req">必須</span></label>
+      <input type="text" id="orderId" placeholder="例：12345678">
+      <p class="field-note">購入完了画面に表示される注文番号です。</p>
+    </div>
+  </div>
+
+  <!-- ===== 画像使用に関する注意事項（受付画面に統合） ===== -->
+  <div class="card" id="termsCard">
+    <p class="step" id="termsStepLabel">STEP 7 — 画像使用に関する注意事項</p>
+    <p class="side-title">送信前に必ずお読みください</p>
+
+    <p class="terms-h">1. ご入稿いただける画像</p>
+    <ul class="terms-list">
+      <li>お客様ご自身が撮影・作成された画像のほか、お客様が正当に使用できる権利をお持ちの画像をご利用いただけます。</li>
+      <li>第三者が権利を持つ素材を利用される場合は、その素材の利用条件（商用利用の可否・加工の可否・クレジット表記の要否など）をお客様ご自身でご確認・遵守ください。</li>
+    </ul>
+
+    <p class="terms-h">2. 次のような画像はご遠慮ください</p>
+    <ul class="terms-list">
+      <li>企業・店舗のロゴやマーク（所属・委託関係を証明できる場合を除き、原則お受けできません）。</li>
+      <li>その他、第三者の著作権・肖像権・商標権などの権利を侵害する画像。</li>
+    </ul>
+
+    <p class="terms-h">3. ご利用の範囲</p>
+    <ul class="terms-list">
+      <li>個人的にお楽しみいただく範囲でのご利用をお願いします。営利目的での転売や、フリマアプリ・オークションサイト等への出品を目的とした作成はご遠慮ください。</li>
+    </ul>
+
+    <p class="terms-h">4. 免責事項</p>
+    <ul class="terms-list">
+      <li>ご入稿いただいた画像に起因して、第三者との間で権利侵害に関するトラブルが生じた場合、製作者は一切の責任を負いかねます。あらかじめご了承ください。</li>
+    </ul>
+
+    <label class="terms-agree" id="termsAgreeLabel">
+      <input type="checkbox" id="agreeTerms">
+      <span>上記の「画像使用に関する注意事項」を確認し、同意します</span>
+    </label>
+
+    <button class="primary" id="submitBtn" type="button" disabled>この画像で送信する</button>
+    <div id="status"></div>
+  </div>
+
+  <p style="text-align:center;color:var(--muted);font-size:12px;">a-kun-lab / おはツイ</p>
+</div>
+
+<script>
+/* ============================================================
+   設定：ここに Google Apps Script のウェブアプリURLを貼り付け
+   （gas/コード.gs を参照）
+   ============================================================ */
+const ENDPOINT_URL = "";
+/* 出力＝仕上がり(キーホルダー挿入)サイズ 54×72mm 縦向き を 300dpi で出力。
+   白フチは焼き込まず、フチあり/ふちなしは印刷時にSELPHYで選ぶ（選択内容は送信データに含める）。 */
+const PRINT_W_MM = 54, PRINT_H_MM = 72, DPI = 300;
+const OUT_W = Math.round(PRINT_W_MM / 25.4 * DPI); // 54mm → 638px
+const OUT_H = Math.round(PRINT_H_MM / 25.4 * DPI); // 72mm → 850px
+/* フチなし印刷時の塗り足し(mm)。SELPHYの断裁ずれを吸収するため仕上がりの外側に追加する */
+const BLEED_MM = 3;
+const OUT_W_BLEED = Math.round((PRINT_W_MM + BLEED_MM * 2) / 25.4 * DPI); // 60mm → 709px
+const OUT_H_BLEED = Math.round((PRINT_H_MM + BLEED_MM * 2) / 25.4 * DPI); // 78mm → 921px
+/* フチあり印刷の白フチ幅(実測ベース, mm)。フチあり時に左右上へ均一に付く */
+const FUCHI_MM = 3.7;
+/* SELPHYカードサイズ用紙の実測比（プレビュー枠 512×805px ≒ 54×85mm 縦）。完成見本は用紙レイアウトを再現 */
+const PAPER_W_MM = 54, PAPER_H_MM = 85;
+/* 缶バッジ：直径 58mm を 300dpi で円形 PNG 出力（円外は透明） */
+const BADGE_D_MM = 58;
+const BADGE_OUT = Math.round(BADGE_D_MM / 25.4 * DPI); // 58mm → 685px
+/* 印刷モード（ユーザー選択）: 'フチあり' | 'フチなし'。既定はフチあり */
+let borderMode = 'フチあり';
+/* 商品タイプ: 'キーホルダー' | '缶バッジ' */
+let productType = 'キーホルダー';
+function isBadge(){ return productType === '缶バッジ'; }
+
+/* ----- 以降は編集不要 ----- */
+const formCard=document.getElementById('formCard');
+const statusEl=document.getElementById('status');
+const submitBtn=document.getElementById('submitBtn');
+const agreeTerms=document.getElementById('agreeTerms');
+const termsAgreeLabel=document.getElementById('termsAgreeLabel');
+agreeTerms.addEventListener('change',()=>{
+  submitBtn.disabled=!agreeTerms.checked;
+  termsAgreeLabel.classList.toggle('done',agreeTerms.checked);
+});
+
+/* NFCタグ書き込み用URLの文字数カウンター（NTAG213の上限130文字） */
+const nfcUrlInput=document.getElementById('nfcUrl');
+const nfcUrlCounter=document.getElementById('nfcUrlCounter');
+function updateNfcUrlCounter(){
+  const len=nfcUrlInput.value.length;
+  nfcUrlCounter.textContent=len+' / 130';
+  nfcUrlCounter.classList.toggle('over',len>130);
+}
+nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
+updateNfcUrlCounter();
+
+const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>枠の中の画像がそのまま印刷されます。</b>「フチあり」を選ぶと周囲に白フチが付きます。下の<b>完成見本</b>で仕上がりを確認してください。大事な部分は端に寄せすぎないのがおすすめです。特にフチなしは端の数mmが製造誤差で切れることがあるので、大切な要素は中央寄りに置いてください。';
+const BADGE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>丸い枠の中の画像がそのまま印刷されます。</b>円の外側は透明になり、缶バッジの円形に合わせて切り抜かれます。大事な部分は端に寄せすぎないのがおすすめです（製造時に外周が少し隠れることがあります）。';
+
+/* 1枚分（表 or 裏）のクロップエディタ。prefix = 'front' | 'back' */
+function createEditor(prefix){
+  const fileInput=document.getElementById(prefix+'FileInput');
+  const fileLabel=document.getElementById(prefix+'FileLabel');
+  const cropwrap =document.getElementById(prefix+'Cropwrap');
+  const stage    =document.getElementById(prefix+'Stage');
+  const canvas   =document.getElementById(prefix+'Canvas');
+  const ctx      =canvas.getContext('2d');
+  const zoom     =document.getElementById(prefix+'Zoom');
+  const resetBtn =document.getElementById(prefix+'Reset');
+  const preview  =document.getElementById(prefix+'Preview');
+  const pctx     =preview.getContext('2d');
+
+  let img=null, scaleBase=1, view={scale:1,x:0,y:0}, dragging=false, last={x:0,y:0};
+
+  function fitStage(){
+    const r=stage.getBoundingClientRect();
+    canvas.width=r.width; canvas.height=r.height;
+    const pr=preview.getBoundingClientRect();
+    preview.width=Math.max(1,Math.round(pr.width));
+    preview.height=Math.max(1,Math.round(pr.height));
+  }
+  function drawPreview(){
+    const W=preview.width, H=preview.height;
+    pctx.clearRect(0,0,W,H);
+    if(!img)return;
+    const s=scaleBase*view.scale;
+    const sx=(0-view.x)/s, sy=(0-view.y)/s;
+    const sw=canvas.width/s, sh=canvas.height/s;
+
+    if(isBadge()){
+      // 円形完成見本
+      pctx.fillStyle='#1b2733';
+      pctx.fillRect(0,0,W,H);
+      pctx.save();
+      pctx.beginPath();
+      pctx.arc(W/2,H/2,Math.min(W,H)/2,0,Math.PI*2);
+      pctx.closePath();
+      pctx.clip();
+      pctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+      pctx.restore();
+      pctx.strokeStyle='rgba(255,255,255,.35)'; pctx.lineWidth=2;
+      pctx.beginPath();
+      pctx.arc(W/2,H/2,Math.min(W,H)/2-1,0,Math.PI*2);
+      pctx.stroke();
+      return;
+    }
+
+    // プレビュー枠＝SELPHYカードサイズ用紙(54×85mm 縦)のレイアウトを再現
+    pctx.fillStyle='#ffffff'; pctx.fillRect(0,0,W,H);   // 用紙(白)
+    // 用紙上での写真配置：上寄せ。フチあり=左右上に均一フチ／ふちなし=幅いっぱい。
+    // 高さは 54:72 の比を保持するため、用紙の下側に余白が残る（＝実機の見た目）。
+    let mx=0, my=0;
+    if(borderMode==='フチあり'){
+      mx=Math.round(W*FUCHI_MM/PAPER_W_MM);
+      my=Math.round(H*FUCHI_MM/PAPER_H_MM);
+    }
+    const dw=W-mx*2;
+    const dh=Math.round(dw*PRINT_H_MM/PRINT_W_MM);   // 54:72 を維持
+    pctx.drawImage(img, sx, sy, sw, sh, mx, my, dw, dh);
+    // 写真の輪郭をうっすら（用紙の白との境目）
+    pctx.strokeStyle='rgba(0,0,0,.10)'; pctx.lineWidth=1;
+    pctx.strokeRect(mx+0.5, my+0.5, dw-1, dh-1);
+  }
+  function draw(){
+    if(!img)return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const s=scaleBase*view.scale;
+    ctx.drawImage(img, view.x, view.y, img.width*s, img.height*s);
+    drawPreview();
+  }
+  function centerImage(){
+    const s=scaleBase*view.scale;
+    view.x=(canvas.width-img.width*s)/2;
+    view.y=(canvas.height-img.height*s)/2;
+  }
+  function refitAfterLayoutChange(){
+    if(!img)return;
+    fitStage();
+    scaleBase=Math.max(canvas.width/img.width, canvas.height/img.height);
+    view.scale=1; zoom.value=1;
+    centerImage(); draw();
+  }
+  fileInput.addEventListener('change',e=>{
+    const f=e.target.files[0]; if(!f)return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      img=new Image();
+      img.onload=()=>{
+        cropwrap.style.display='block';
+        formCard.style.display='block';
+        fileLabel.textContent='📷 別の画像に変更';
+        fitStage();
+        // cover fit
+        scaleBase=Math.max(canvas.width/img.width, canvas.height/img.height);
+        view.scale=1; zoom.value=1;
+        centerImage(); draw();
+      };
+      img.src=ev.target.result;
+    };
+    reader.readAsDataURL(f);
+  });
+  zoom.addEventListener('input',()=>{
+    if(!img)return;
+    const prev=scaleBase*view.scale;
+    const cx=canvas.width/2, cy=canvas.height/2;
+    const ix=(cx-view.x)/prev, iy=(cy-view.y)/prev;
+    view.scale=parseFloat(zoom.value);
+    const now=scaleBase*view.scale;
+    view.x=cx-ix*now; view.y=cy-iy*now;
+    draw();
+  });
+  resetBtn.addEventListener('click',()=>{
+    if(!img)return; view.scale=1; zoom.value=1; centerImage(); draw();
+  });
+  // drag (mouse + touch)
+  function down(x,y){if(!img)return;dragging=true;last={x,y};stage.style.cursor='grabbing';}
+  function move(x,y){if(!dragging)return;view.x+=x-last.x;view.y+=y-last.y;last={x,y};draw();}
+  function up(){dragging=false;stage.style.cursor='grab';}
+  stage.addEventListener('mousedown',e=>down(e.clientX,e.clientY));
+  window.addEventListener('mousemove',e=>move(e.clientX,e.clientY));
+  window.addEventListener('mouseup',up);
+  stage.addEventListener('touchstart',e=>{const t=e.touches[0];down(t.clientX,t.clientY);},{passive:true});
+  stage.addEventListener('touchmove',e=>{const t=e.touches[0];move(t.clientX,t.clientY);e.preventDefault();},{passive:false});
+  stage.addEventListener('touchend',up);
+  window.addEventListener('resize',()=>{if(img){fitStage();draw();}});
+
+  function renderOutput(){
+    if(isBadge()){
+      // Ø58mm を 300dpi で円形 PNG（円外は透明）
+      const out=document.createElement('canvas');
+      out.width=BADGE_OUT; out.height=BADGE_OUT;
+      const octx=out.getContext('2d');
+      octx.clearRect(0,0,BADGE_OUT,BADGE_OUT);
+      octx.beginPath();
+      octx.arc(BADGE_OUT/2, BADGE_OUT/2, BADGE_OUT/2, 0, Math.PI*2);
+      octx.closePath();
+      octx.clip();
+      const s=scaleBase*view.scale;
+      const stageX=(0-view.x)/s, stageY=(0-view.y)/s;
+      const stageW=canvas.width/s, stageH=canvas.height/s;
+      octx.drawImage(img, stageX, stageY, stageW, stageH, 0, 0, BADGE_OUT, BADGE_OUT);
+      return out.toDataURL('image/png');
+    }
+    // フチ設定に関係なく常に塗り足し3mm込み(709×921px, 60×78mm)で書き出す。
+    // フチあり印刷時は中央 638×850px(54×72mm) を仕上がり領域として扱う
+    const out=document.createElement('canvas');
+    out.width=OUT_W_BLEED; out.height=OUT_H_BLEED;
+    const octx=out.getContext('2d');
+    octx.fillStyle='#ffffff'; octx.fillRect(0,0,OUT_W_BLEED,OUT_H_BLEED);
+    const s=scaleBase*view.scale;
+    const stageX=(0-view.x)/s, stageY=(0-view.y)/s;
+    const stageW=canvas.width/s, stageH=canvas.height/s;
+    const bleedX=stageW*BLEED_MM/PRINT_W_MM;
+    const bleedY=stageH*BLEED_MM/PRINT_H_MM;
+    octx.drawImage(img, stageX-bleedX, stageY-bleedY, stageW+bleedX*2, stageH+bleedY*2, 0, 0, OUT_W_BLEED, OUT_H_BLEED);
+    return out.toDataURL('image/png');
+  }
+
+  return { hasImage:()=>!!img, renderOutput, redraw:()=>draw(), refitAfterLayoutChange };
+}
+
+const front=createEditor('front');
+const back =createEditor('back');
+
+/* 印刷モード（フチあり/ふちなし）の切替。完成見本のラベルと描画に反映 */
+function updateModeLabels(){
+  if(isBadge()){
+    document.getElementById('frontPreviewLabel').textContent='完成見本（缶バッジ Ø58mm）';
+    document.getElementById('frontPreviewCap').textContent='円形に切り抜かれた仕上がりの見た目です';
+    return;
+  }
+  const cap = borderMode==='フチあり'
+    ? '印刷される用紙の見た目です（フチあり：均一フチ＋下に余白／上部がキーホルダーになります）'
+    : '印刷される用紙の見た目です（フチなし：下に余白／上部がキーホルダーになります）';
+  ['front','back'].forEach(p=>{
+    document.getElementById(p+'PreviewLabel').textContent='完成見本（'+borderMode+'）';
+    document.getElementById(p+'PreviewCap').textContent=cap;
+  });
+}
+document.querySelectorAll('input[name="borderMode"]').forEach(r=>{
+  r.addEventListener('change',e=>{
+    if(!e.target.checked)return;
+    borderMode=e.target.value;
+    updateModeLabels(); front.redraw(); back.redraw();
+  });
+});
+
+/* 商品タイプ切替：キーホルダー／缶バッジで UI・出力を切替 */
+function applyProductType(){
+  const badge=isBadge();
+  document.getElementById('pageTitle').textContent = badge
+    ? 'おはツイ缶バッジ 画像受付'
+    : 'おはツイキーホルダー 画像受付';
+  document.getElementById('pageLead').innerHTML = badge
+    ? '缶バッジ用の画像をアップロードしてください（<b>片面・円形 Ø58mm</b>）'
+    : 'キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください';
+
+  document.getElementById('borderCard').style.display = badge ? 'none' : 'block';
+  document.getElementById('backCard').style.display = badge ? 'none' : 'block';
+  document.getElementById('nfcCard').style.display = badge ? 'none' : 'block';
+
+  document.getElementById('frontStepLabel').textContent = badge
+    ? 'STEP 1 — 缶バッジの画像'
+    : 'STEP 2 — 表面（おもて）の画像';
+  document.getElementById('frontSideTitle').textContent = badge ? '画像' : '表面';
+  document.getElementById('frontCropHint').textContent = badge
+    ? '円形（Ø58mm）に合わせて調整'
+    : '縦向き（54×72mm）に合わせて調整';
+  document.getElementById('frontHint').innerHTML = badge ? BADGE_HINT : KEYCHAIN_HINT;
+  document.getElementById('frontFileLabel').textContent =
+    front.hasImage() ? '📷 別の画像に変更' : (badge ? '📷 画像を選択（タップ）' : '📷 表面の画像を選択（タップ）');
+
+  document.getElementById('borderStepLabel').textContent = 'STEP 1 — 印刷方法を選ぶ';
+  document.getElementById('backStepLabel').textContent = 'STEP 3 — 裏面（うら）の画像';
+  document.getElementById('nfcStepLabel').textContent = 'STEP 4 — キーホルダーにかざしたとき開くURL';
+  document.getElementById('formStepLabel').textContent = badge ? 'STEP 2 — ご注文情報' : 'STEP 5 — ご注文情報';
+  document.getElementById('payStepLabel').textContent = badge ? 'STEP 3 — お支払い方法' : 'STEP 6 — お支払い方法';
+  document.getElementById('termsStepLabel').textContent = badge ? 'STEP 4 — 画像使用に関する注意事項' : 'STEP 7 — 画像使用に関する注意事項';
+  updatePayUI();
+  document.getElementById('formNote').innerHTML = badge
+    ? '※ 缶バッジは<b>片面のみ</b>です。円形に合わせて調整してから送信してください。フチあり／なしの設定はありません。'
+    : '※ <b>表面・裏面の2枚とも</b>設定してから送信してください。';
+
+  const stage=document.getElementById('frontStage');
+  const preview=document.getElementById('frontPreview');
+  stage.classList.toggle('circular', badge);
+  preview.classList.toggle('circular', badge);
+
+  updateModeLabels();
+  // レイアウト変更後にステージサイズを合わせ直す
+  requestAnimationFrame(()=>front.refitAfterLayoutChange());
+}
+document.querySelectorAll('input[name="productType"]').forEach(r=>{
+  r.addEventListener('change',e=>{
+    if(!e.target.checked)return;
+    productType=e.target.value;
+    applyProductType();
+  });
+});
+updateModeLabels();
+applyProductType();
+
+/* ===== お支払い（Square／現金／BOOTH） ===== */
+/* パスワードは入口ページ（gate）で入力したものを sessionStorage から受け取り、GAS 側でも照合する */
+var accessPassword = (function(){ try{ return sessionStorage.getItem('gate_pw') || ''; }catch(e){ return ''; } })();
+var appConfig = null;      // GAS から受け取る公開設定（価格・SquareアプリID 等）
+var squareCard = null;     // Square Web Payments SDK のカード入力欄
+var paymentMethod = 'card';
+const statusBox = statusEl;
+
+function yen(n){ return '¥' + Number(n).toLocaleString('ja-JP'); }
+function currentPrice(){ return appConfig && appConfig.prices ? appConfig.prices[productType] : null; }
+function cardAvailable(){ return !!(appConfig && appConfig.square && appConfig.square.enabled && squareCard); }
+
+function updatePayUI(){
+  const priceLabel=document.getElementById('priceLabel');
+  if(!priceLabel) return;
+  const price=currentPrice();
+  priceLabel.textContent = paymentMethod==='booth' ? 'BOOTHでお支払い済み' : (price!=null ? yen(price) : '—');
+  document.getElementById('cardWrap').style.display = paymentMethod==='card' ? 'block' : 'none';
+  document.getElementById('orderIdWrap').style.display = paymentMethod==='booth' ? 'block' : 'none';
+  if(submitBtn.textContent!=='送信済み'){
+    submitBtn.textContent = paymentMethod==='card' && price!=null
+      ? yen(price)+' を支払って送信する'
+      : 'この画像で送信する';
+  }
+}
+document.querySelectorAll('input[name="paymentMethod"]').forEach(r=>{
+  r.addEventListener('change',e=>{
+    if(!e.target.checked)return;
+    paymentMethod=e.target.value;
+    if(paymentMethod!=='booth') document.getElementById('orderId').value='';
+    updatePayUI();
+  });
+});
+
+async function postJSON(body){
+  // text/plain にして CORS プリフライトを回避（GAS は text/plain で受け取れる）
+  const res=await fetch(ENDPOINT_URL,{
+    method:'POST',
+    headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify(Object.assign({password:accessPassword}, body))
+  });
+  let data;
+  try{ data=await res.json(); }catch(e){ throw new Error('サーバーの応答を読み取れませんでした（HTTP '+res.status+'）'); }
+  return data;
+}
+
+function loadScript(src){
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement('script');
+    s.src=src; s.onload=resolve; s.onerror=()=>reject(new Error('読み込み失敗: '+src));
+    document.head.appendChild(s);
+  });
+}
+
+function disableCardOption(msg){
+  const cardStatus=document.getElementById('cardStatus');
+  cardStatus.textContent=msg;
+  const opt=document.getElementById('payCardOption');
+  opt.classList.add('disabled');
+  opt.querySelector('input').disabled=true;
+  if(paymentMethod==='card'){
+    paymentMethod='cash';
+    document.querySelector('input[name="paymentMethod"][value="cash"]').checked=true;
+  }
+  updatePayUI();
+}
+
+function showClosed(){
+  document.querySelector('.wrap').innerHTML =
+    '<header><h1>受付は終了しました</h1><p>このページの公開期間は終了しています。ありがとうございました。</p></header>';
+}
+
+async function initPayments(){
+  updatePayUI();
+  if(!ENDPOINT_URL){ disableCardOption('送信先が未設定のためカード決済は使えません'); return; }
+  try{
+    appConfig=await postJSON({action:'config'});
+  }catch(err){
+    disableCardOption('設定を取得できませんでした：'+err.message);
+    return;
+  }
+  if(appConfig.status!=='ok'){
+    if(appConfig.code==='closed'){ showClosed(); return; }
+    if(appConfig.code==='auth'){
+      try{ sessionStorage.removeItem('gate_pw'); }catch(e){}
+      alert('パスワードの確認に失敗しました。入口からもう一度お試しください。');
+      location.reload(); return;
+    }
+    disableCardOption('設定エラー：'+(appConfig.message||''));
+    return;
+  }
+  updatePayUI();
+  const sq=appConfig.square||{};
+  if(!sq.enabled){ disableCardOption('現在カード決済は準備中です（現金またはBOOTHをお選びください）'); return; }
+  document.getElementById('sandboxNote').style.display = sq.env==='sandbox' ? 'block' : 'none';
+  try{
+    await loadScript(sq.env==='production'
+      ? 'https://web.squarecdn.com/v1/square.js'
+      : 'https://sandbox.web.squarecdn.com/v1/square.js');
+    const payments=window.Square.payments(sq.appId, sq.locationId);
+    squareCard=await payments.card();
+    await squareCard.attach('#card-container');
+    document.getElementById('cardStatus').textContent='カード情報を入力してください。カード情報はこのページやサーバーには保存されません。';
+  }catch(err){
+    console.error(err);
+    squareCard=null;
+    disableCardOption('カード入力欄を読み込めませんでした（現金またはBOOTHをお選びください）');
+  }
+}
+if(!ENDPOINT_URL){document.getElementById('configWarn').style.display='block';}
+initPayments();
+
+function newIdempotencyKey(){
+  if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36)+Math.random().toString(36).slice(2);
+}
+
+function showDone(res){
+  statusBox.className='ok';
+  let html='✓ 送信が完了しました！ご注文ありがとうございます。';
+  html+='<div class="receipt">受付番号<div class="no">'+res.receiptNo+'</div>';
+  if(res.paymentMethod==='card'){
+    html+='カードでのお支払い（'+yen(res.amount)+'）が完了しました。';
+    if(res.receiptUrl) html+='<br><a href="'+res.receiptUrl+'" target="_blank" rel="noopener">Square の領収書を見る</a>';
+  }else if(res.paymentMethod==='cash'){
+    html+='<b>会場でこの受付番号をスタッフに伝え、'+yen(res.amount)+' を現金でお支払いください。</b><br>この画面のスクリーンショットを保存しておくと便利です。';
+  }else{
+    html+='BOOTHのご注文と照合して製作します。';
+  }
+  html+='</div>';
+  statusBox.innerHTML=html;
+  submitBtn.textContent='送信済み';
+}
+
+submitBtn.addEventListener('click',async()=>{
+  if(!agreeTerms.checked){alert('「画像使用に関する注意事項」に同意してください');return;}
+  const name=document.getElementById('buyerName').value.trim();
+  const orderId=paymentMethod==='booth' ? document.getElementById('orderId').value.trim() : '';
+  const email=document.getElementById('email').value.trim();
+  if(!front.hasImage()){alert(isBadge()?'画像を選択してください':'表面の画像を選択してください');return;}
+  if(!isBadge() && !back.hasImage()){alert('裏面の画像を選択してください');return;}
+  if(paymentMethod==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
+  if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
+  const nfcUrlValue=isBadge() ? '' : nfcUrlInput.value.trim();
+  if(nfcUrlValue){
+    let nfcUrlObj;
+    try{ nfcUrlObj=new URL(nfcUrlValue); }catch(e){ alert('URLは http:// または https:// で始めてください'); return; }
+    if(nfcUrlObj.protocol!=='http:'&&nfcUrlObj.protocol!=='https:'){alert('URLは http:// または https:// で始めてください');return;}
+    if(nfcUrlValue.length>130){alert('URLが長すぎます（130文字以内でご記入ください）');return;}
+  }
+  if(!ENDPOINT_URL){alert('送信先が未設定です。管理者にお問い合わせください。');return;}
+  if(paymentMethod==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}
+
+  submitBtn.disabled=true;
+  const payload={
+    productType,
+    paymentMethod,
+    imageFront: front.renderOutput(),
+    borderMode: isBadge() ? '' : borderMode,
+    name, orderId, email,
+    note: document.getElementById('note').value.trim(),
+    nfcUrl: nfcUrlValue,
+    submittedAt: new Date().toISOString()
+  };
+  if(!isBadge()){ payload.imageBack = back.renderOutput(); }
+
+  try{
+    if(paymentMethod==='card'){
+      statusBox.className='load'; statusBox.textContent='カード情報を確認中…';
+      // 本人認証（3Dセキュア）が必要なカードはここで認証画面が出る
+      const tk=await squareCard.tokenize({
+        amount: String(currentPrice()),
+        currencyCode: 'JPY',
+        intent: 'CHARGE',
+        customerInitiated: true,
+        sellerKeyedIn: false,
+        billingContact: Object.assign({ givenName: name || 'Customer' }, email ? { email } : {})
+      });
+      if(tk.status!=='OK'){
+        const msg=(tk.errors||[]).map(e=>e.message).join(' / ') || 'カード情報を確認してください';
+        throw new Error(msg);
+      }
+      payload.sourceId=tk.token;
+      payload.idempotencyKey=newIdempotencyKey();
+    }
+    statusBox.className='load';
+    statusBox.textContent = paymentMethod==='card' ? '決済と送信を処理中… 画面を閉じずにお待ちください' : '送信中… しばらくお待ちください';
+    const res=await postJSON(payload);
+    if(res.status!=='ok'){
+      if(res.code==='closed'){ showClosed(); return; }
+      throw new Error(res.message||'送信に失敗しました');
+    }
+    showDone(res);
+  }catch(err){
+    statusBox.className='err';
+    statusBox.textContent='✗ 送信に失敗しました：'+err.message+'\n内容を確認して、もう一度お試しください。';
+    submitBtn.disabled=false;
+  }
+});
+</script>
+</body>
+</html>

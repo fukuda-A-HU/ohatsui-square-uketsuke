@@ -1,0 +1,54 @@
+name: Deploy to GitHub Pages
+
+# main への push で公開。期限（2026-12-06 23:59 JST）を過ぎたら
+# スケジュール実行で「受付終了」ページに差し替える。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # 2026-12-07 00:05 / 00:30 JST（UTC で 12/6 15:05 / 15:30）。GitHub の cron は遅れることがあるので2回
+    - cron: '5 15 6 12 *'
+    - cron: '30 15 6 12 *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      # index.html をパスワードで暗号化した入口ページを site/ に出力（期限後は終了ページ）
+      - name: Build site
+        env:
+          PAGE_PASSWORD: ${{ secrets.PAGE_PASSWORD }}
+        run: node scripts/build.mjs
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

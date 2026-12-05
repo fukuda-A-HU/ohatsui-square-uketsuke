@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>画像受付</title>
+<style>
+  :root{--accent:#ff6b6b;--bg:#eef6f4;--card:#fff;--text:#2d3748;--muted:#6b7280;--line:#e2e8f0;}
+  *{box-sizing:border-box;}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;
+    font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    background:var(--bg);color:var(--text);}
+  .card{width:100%;max-width:380px;background:var(--card);border-radius:16px;padding:28px 22px;
+    box-shadow:0 4px 16px rgba(40,60,80,.08);text-align:center;}
+  h1{font-size:20px;margin:0 0 6px;}
+  p{margin:0 0 18px;color:var(--muted);font-size:14px;}
+  input{width:100%;padding:13px 12px;border:1px solid var(--line);border-radius:10px;font-size:16px;
+    background:#fafbfc;text-align:center;letter-spacing:.1em;}
+  button{width:100%;margin-top:12px;padding:13px;border:none;border-radius:10px;background:var(--accent);
+    color:#fff;font-size:16px;font-weight:700;cursor:pointer;}
+  button:disabled{background:#cbd5e0;}
+  #msg{min-height:20px;margin-top:12px;font-size:13px;color:#c0392b;}
+</style>
+</head>
+<body>
+<form class="card" id="f">
+  <h1>画像受付ページ</h1>
+  <p id="lead">パスワードを入力してください</p>
+  <input type="password" id="pw" autocomplete="current-password" placeholder="パスワード" autofocus>
+  <button type="submit" id="btn">入る</button>
+  <div id="msg"></div>
+</form>
+<script>
+const PAYLOAD = __PAYLOAD__;
+const OPEN_UNTIL = new Date('__OPEN_UNTIL__');
+const $ = (id) => document.getElementById(id);
+const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+function closed(){
+  document.body.innerHTML = '<div class="card"><h1>受付は終了しました</h1><p style="margin:0">このページの公開期間は終了しています。</p></div>';
+}
+
+async function unlock(password){
+  const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: fromB64(PAYLOAD.s), iterations: PAYLOAD.n, hash: 'SHA-256' },
+    baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(PAYLOAD.i) }, key, fromB64(PAYLOAD.c));
+  return new TextDecoder().decode(plain);
+}
+
+async function tryOpen(password, silent){
+  $('btn').disabled = true; $('msg').textContent = silent ? '' : '確認中…';
+  try{
+    const html = await unlock(password);
+    try{ sessionStorage.setItem('gate_pw', password); }catch(e){}
+    document.open(); document.write(html); document.close();
+  }catch(e){
+    try{ sessionStorage.removeItem('gate_pw'); }catch(_){}
+    $('btn').disabled = false;
+    $('msg').textContent = silent ? '' : 'パスワードが違います';
+  }
+}
+
+if (Date.now() > OPEN_UNTIL.getTime()) {
+  closed();
+} else {
+  $('f').addEventListener('submit', (e) => { e.preventDefault(); tryOpen($('pw').value, false); });
+  // 同じタブで再読み込みしたときは再入力不要
+  let saved = null; try{ saved = sessionStorage.getItem('gate_pw'); }catch(e){}
+  if (saved) tryOpen(saved, true);
+}
+</script>
+</body>
+</html>

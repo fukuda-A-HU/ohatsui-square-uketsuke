@@ -1,8 +1,8 @@
 // 公開用サイトを site/ に組み立てる。
-//  - 公開期間内: index.html をパスワードで暗号化（AES-GCM / PBKDF2）した入口ページを出力
+//  - 公開期間内: index.html をそのまま出力（パスワード入口は外した。下の暗号化処理は使っていない）
 //  - 公開期間外: 「受付は終了しました」ページだけを出力
 //
-// 使い方: PAGE_PASSWORD=xxxx node scripts/build.mjs
+// 使い方: node scripts/build.mjs
 //   OPEN_UNTIL（ISO8601）を環境変数で渡すと期限を上書きできる。
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { webcrypto as crypto } from 'node:crypto';
@@ -21,10 +21,10 @@ if (Date.now() > Date.parse(OPEN_UNTIL)) {
   console.log('公開期間外のため終了ページを出力しました');
   process.exit(0);
 }
-if (!password) {
-  console.error('PAGE_PASSWORD が未設定です');
-  process.exit(1);
-}
+// パスワード入口は外した。期間内は index.html をそのまま公開する
+writeFileSync('site/index.html', readFileSync('index.html', 'utf8'));
+console.log(`受付ページをそのまま出力しました（期限 ${OPEN_UNTIL}）`);
+process.exit(0);
 
 const enc = new TextEncoder();
 const b64 = (u8) => Buffer.from(u8).toString('base64');

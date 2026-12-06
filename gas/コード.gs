@@ -315,7 +315,6 @@ function publicConfig_() {
 }
 
 function checkPassword_(pw) {
-  return true; // 受付ページのパスワードは外した。戻すときはこの行を消す
   const expected = PropertiesService.getScriptProperties().getProperty('ACCESS_PASSWORD');
   if (!expected) return false; // 未設定なら誰も通さない
   return String(pw || '') === expected;

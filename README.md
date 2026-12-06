@@ -1,10 +1,10 @@
-# 画像受付＋Square決済フォーム（期間限定）
+# 画像受付＋Square決済フォーム（期間限定・パスワード付き）
 
 [ohatsui-uketsuke](https://github.com/fukuda-A-HU/ohatsui-uketsuke) をもとに、Square でのカード決済を追加した版です。
 キーホルダー／缶バッジの画像をトリミングして登録し、その場で支払いまで済ませられます。
 
 - **公開期間**：2026-12-05 〜 2026-12-06 23:59（日本時間）
-- **入口パスワード**：なし（外しました。`scripts/build.mjs` は暗号化せずに公開し、GAS の `checkPassword_` は常に通します）
+- **入口パスワード**：GitHub Secrets の `PAGE_PASSWORD` と GAS の `ACCESS_PASSWORD`（同じ値）
 
 ## 支払い方法
 

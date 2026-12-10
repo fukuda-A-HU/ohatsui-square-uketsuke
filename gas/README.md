@@ -75,3 +75,18 @@ Xアカウントは `@ユーザー名` にそろえて記録します（`akun`�
 | `admin_mark` | `row`, `receiptNo`, `text` | 「印刷状況」列に書き込む。受付番号が行と一致しないときは書かない |
 
 どれも `{"action": "...", "adminPassword": "..."}` を POST します。「印刷状況」列は、初めて使ったときに見出しを足します。
+
+## 自動デプロイ（GitHub Actions）
+
+`main` に `gas/` 配下の変更を push すると、GitHub Actions（`.github/workflows/deploy-gas.yml`）が clasp で既存のデプロイを新しいバージョンに差し替えます。`/exec` の URL は変わりません。Actions タブの「Deploy GAS」から手動で実行することもできます。
+
+リポジトリの Secrets に次の 3 つを登録しておきます。
+
+- `CLASPRC_JSON` … clasp の認証ファイル（`.clasprc.json`）の中身
+- `GAS_SCRIPT_ID` … Apps Script のスクリプト ID
+- `GAS_DEPLOYMENT_ID` … 更新する Web アプリのデプロイ ID
+
+安全のため、次のように動きます。
+
+- 今のデプロイの `appsscript.json`（スコープ・Web アプリの設定・ランタイム）と、今回の `gas/appsscript.json` が違うときは、何も送らずに止まります。エディタで承認し、手動でデプロイしてください
+- 新しいバージョンを出したあとに `/exec` の疎通確認（`status` が `ok`）が通らなければ、直前のバージョンに自動で戻します。ジョブは失敗のままなので、ログを確認してください

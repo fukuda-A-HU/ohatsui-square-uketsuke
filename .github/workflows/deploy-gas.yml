@@ -1,0 +1,237 @@
+name: Deploy GAS
+
+# main への gas/ 配下の変更 push（または手動実行）で、既存の Web アプリデプロイを
+# clasp で新バージョンに差し替える。/exec の URL は変わらない。
+# 本番の Square 決済が動いているので、失敗しても既存デプロイを壊さないことを最優先にする:
+#   - スコープ／Web アプリ設定が変わるときは push より前に止める（承認は手動）
+#   - デプロイ後の疎通確認に失敗したら、直前のバージョンに自動で戻す
+on:
+  push:
+    branches: [main]
+    paths: ['gas/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# デプロイ途中でキャンセルすると中途半端な状態になるので、後続は待たせる
+concurrency:
+  group: gas-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install clasp
+        run: npm i -g @google/clasp@3.4.1
+
+      # 認証ファイルと .clasp.json を生成（どちらもコミットされない）。値は出力しない
+      - name: Prepare credentials
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          for name in CLASPRC_JSON GAS_SCRIPT_ID GAS_DEPLOYMENT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secrets の ${name} が空です。リポジトリの Secrets を設定してください"
+              exit 1
+            fi
+          done
+
+          umask 077
+          mkdir -p "$RUNNER_TEMP/clasp"
+          printf '%s' "$CLASPRC_JSON" > "$RUNNER_TEMP/clasp/.clasprc.json"
+          echo "clasp_config_auth=$RUNNER_TEMP/clasp/.clasprc.json" >> "$GITHUB_ENV"
+
+          node -e '
+            const fs = require("fs");
+            fs.writeFileSync(".clasp.json", JSON.stringify({ scriptId: process.env.GAS_SCRIPT_ID, rootDir: "gas" }));
+          '
+
+      # 更新対象のデプロイが今どのバージョンかを控える（ロールバック先）
+      - name: Check current deployment
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          clasp --json list-deployments > "$RUNNER_TEMP/deployments.json"
+          PREV_VERSION="$(node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync(process.env.RUNNER_TEMP + "/deployments.json", "utf8");
+            const list = JSON.parse(raw.slice(raw.indexOf("[")));
+            const d = list.find((x) => x.deploymentId === process.env.GAS_DEPLOYMENT_ID);
+            if (!d) { console.error("NOT_FOUND"); process.exit(2); }
+            if (d.versionNumber === undefined || d.versionNumber === null || d.versionNumber === "") { console.error("NO_VERSION"); process.exit(3); }
+            console.log(String(d.versionNumber));
+          ')" || {
+            echo "::error::GAS_DEPLOYMENT_ID に一致するデプロイが無い、またはバージョン付きデプロイではありません（@HEAD は対象外）"
+            exit 1
+          }
+          if ! [[ "$PREV_VERSION" =~ ^[0-9]+$ ]]; then
+            echo "::error::現在のバージョン番号を数値として取得できませんでした"
+            exit 1
+          fi
+          echo "PREV_VERSION=$PREV_VERSION" >> "$GITHUB_ENV"
+          echo "現在のデプロイ: v$PREV_VERSION"
+
+      # スコープや Web アプリ設定が変わる版は、エディタでの承認が要るので自動では出さない。
+      # push より前に止めるので、本番には何も起きない
+      - name: Verify manifest is unchanged
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/deployed/src"
+          node -e '
+            const fs = require("fs");
+            const dir = process.env.RUNNER_TEMP + "/deployed";
+            fs.writeFileSync(dir + "/.clasp.json", JSON.stringify({
+              scriptId: process.env.GAS_SCRIPT_ID_FOR_PULL,
+              rootDir: dir + "/src",
+            }));
+          '
+          clasp -P "$RUNNER_TEMP/deployed/.clasp.json" pull --versionNumber "$PREV_VERSION"
+
+          node -e '
+            const fs = require("fs");
+            const pick = (m) => ({
+              scopes: [...(m.oauthScopes || [])].sort(),
+              executeAs: m.webapp && m.webapp.executeAs,
+              access: m.webapp && m.webapp.access,
+              runtimeVersion: m.runtimeVersion,
+            });
+            const deployed = pick(JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/deployed/src/appsscript.json", "utf8")));
+            const next = pick(JSON.parse(fs.readFileSync("gas/appsscript.json", "utf8")));
+            if (JSON.stringify(deployed) !== JSON.stringify(next)) {
+              console.log("デプロイ中の版:", JSON.stringify(deployed));
+              console.log("今回の版      :", JSON.stringify(next));
+              console.log("::error::スコープ／Webアプリ設定が変わるため自動デプロイを中止。エディタで承認して手動デプロイしてください");
+              process.exit(1);
+            }
+            console.log("マニフェストの変更なし（oauthScopes / webapp / runtimeVersion）");
+          '
+        env:
+          GAS_SCRIPT_ID_FOR_PULL: ${{ secrets.GAS_SCRIPT_ID }}
+
+      - name: Show files to push
+        run: |
+          set -euo pipefail
+          clasp show-file-status
+
+      # HEAD だけが更新される。バージョン付きデプロイ（本番の /exec）には影響しない
+      - name: Push to HEAD
+        run: |
+          set -euo pipefail
+          clasp push --force
+
+      - name: Deploy new version
+        id: deploy
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          SUBJECT="$(git log -1 --format=%s)"
+          DESC="${GITHUB_SHA::7} ${SUBJECT}"
+          DESC="${DESC:0:100}"
+          clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "$DESC"
+
+      - name: Verify new version
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          clasp --json list-deployments > "$RUNNER_TEMP/deployments.json"
+          NEW_VERSION="$(node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync(process.env.RUNNER_TEMP + "/deployments.json", "utf8");
+            const list = JSON.parse(raw.slice(raw.indexOf("[")));
+            const d = list.find((x) => x.deploymentId === process.env.GAS_DEPLOYMENT_ID);
+            if (!d || d.versionNumber === undefined || d.versionNumber === null) process.exit(2);
+            console.log(String(d.versionNumber));
+          ')" || {
+            echo "::error::デプロイ後のバージョンを取得できませんでした"
+            exit 1
+          }
+          if ! [[ "$NEW_VERSION" =~ ^[0-9]+$ ]] || [ "$NEW_VERSION" -le "$PREV_VERSION" ]; then
+            echo "::error::バージョンが進んでいません（v$PREV_VERSION → v$NEW_VERSION）"
+            exit 1
+          fi
+          echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
+          echo "デプロイ後: v$NEW_VERSION"
+
+      # 反映に少し時間がかかることがあるので最大 5 回、10 秒間隔で確認する
+      - name: Smoke test
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://script.google.com/macros/s/${GAS_DEPLOYMENT_ID}/exec"
+          for i in 1 2 3 4 5; do
+            STATUS="$(curl -sSL -m 30 "$URL" 2>/dev/null | node -e '
+              let s = "";
+              process.stdin.on("data", (c) => (s += c));
+              process.stdin.on("end", () => {
+                try { console.log(String(JSON.parse(s).status)); } catch (e) { console.log("invalid"); }
+              });
+            ' || echo "error")"
+            echo "疎通確認 ($i/5): status=$STATUS"
+            if [ "$STATUS" = "ok" ]; then
+              exit 0
+            fi
+            if [ "$i" -lt 5 ]; then sleep 10; fi
+          done
+          echo "::error::疎通確認に失敗しました（status が ok になりません）"
+          exit 1
+
+      # 新バージョンを出したあとで失敗したときだけ、直前のバージョンに戻す
+      - name: Rollback
+        if: failure() && steps.deploy.outcome == 'success'
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          echo "新バージョンの確認に失敗したため v$PREV_VERSION に戻します"
+          clasp deploy -i "$GAS_DEPLOYMENT_ID" -V "$PREV_VERSION" -d "rollback to v$PREV_VERSION"
+
+          URL="https://script.google.com/macros/s/${GAS_DEPLOYMENT_ID}/exec"
+          for i in 1 2 3 4 5; do
+            STATUS="$(curl -sSL -m 30 "$URL" 2>/dev/null | node -e '
+              let s = "";
+              process.stdin.on("data", (c) => (s += c));
+              process.stdin.on("end", () => {
+                try { console.log(String(JSON.parse(s).status)); } catch (e) { console.log("invalid"); }
+              });
+            ' || echo "error")"
+            echo "ロールバック後の疎通確認 ($i/5): status=$STATUS"
+            if [ "$STATUS" = "ok" ]; then
+              echo "::error::デプロイに失敗したため v$PREV_VERSION に戻しました（疎通確認 OK）。ログを確認してください"
+              exit 1
+            fi
+            if [ "$i" -lt 5 ]; then sleep 10; fi
+          done
+          echo "::error::v$PREV_VERSION に戻しましたが疎通確認に失敗しています。至急、本番の /exec を確認してください"
+          exit 1
+
+      # 認証情報と一時ファイルを必ず消す
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/clasp" "$RUNNER_TEMP/deployed" "$RUNNER_TEMP/deployments.json" .clasp.json
+
+      - name: Summary
+        run: |
+          set -euo pipefail
+          echo "GAS を v${PREV_VERSION} → v${NEW_VERSION} に更新しました" >> "$GITHUB_STEP_SUMMARY"

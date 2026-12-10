@@ -33,7 +33,7 @@
   .filebtn:hover{background:#f0f4f8;}
   input[type=file]{display:none;}
   .cropwrap{display:none;margin-top:8px;}
-  /* ステージ＝切り抜き範囲。キーホルダーは 54×72mm、缶バッジは 72mm 四方（表面 Ø58mm の目安線つき） */
+  /* ステージ＝切り抜き範囲。キーホルダー・ステッカーは 54×72mm、缶バッジは 72mm 四方（表面 Ø58mm の目安線つき） */
   .stage{position:relative;width:100%;aspect-ratio:54/72;background:#1b2733;border-radius:12px;
     overflow:hidden;touch-action:none;cursor:grab;}
   .stage.circular{aspect-ratio:1/1;max-width:320px;margin:0 auto;}
@@ -99,6 +99,10 @@
   .receipt .no{font-size:28px;font-weight:800;letter-spacing:.08em;color:var(--text);margin:4px 0;}
   #status{white-space:pre-line;}
   #newOrderBtn{background:var(--accent2);margin-top:12px;}
+  .phase-banner{background:#eef7fb;border:2px solid var(--accent2);border-radius:12px;padding:12px 14px;
+    font-size:13.5px;margin-bottom:16px;}
+  .phase-banner b{color:var(--accent2);}
+  .req-or{color:var(--accent);font-size:12px;font-weight:700;}
 </style>
 </head>
 <body>
@@ -107,6 +111,8 @@
     <h1 id="pageTitle">A-kun Factory キーホルダー 画像受付</h1>
     <p id="pageLead">キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください</p>
   </header>
+
+  <div id="phaseBanner" class="phase-banner" style="display:none;"></div>
 
   <div id="configWarn" class="config-warn" style="display:none;">
     ⚠ 送信先（Google Apps Script）が未設定です。管理者はファイル冒頭の <b>ENDPOINT_URL</b> を設定してください。
@@ -121,6 +127,8 @@
         <span>キーホルダー<small>両面・縦向き 54×72mm</small></span></label>
       <label><input type="radio" name="productType" value="缶バッジ">
         <span>缶バッジ<small>片面・円形 Ø58mm</small></span></label>
+      <label><input type="radio" name="productType" value="ステッカー">
+        <span>ステッカー<small>片面・縦向き 54×72mm</small></span></label>
     </div>
   </div>
 
@@ -208,9 +216,13 @@
     <label>お名前・ハンドルネーム</label>
     <input type="text" id="buyerName" name="name" autocomplete="name" placeholder="例：あくん">
 
-    <label>メールアドレス（任意）</label>
+    <label>メールアドレス <span class="contact-mark">（任意）</span></label>
     <input type="email" id="email" name="email" autocomplete="email" placeholder="例：you@example.com">
     <p class="field-note">入力すると、受付番号とご注文の内容をメールでお送りします。</p>
+
+    <label>Xアカウント <span class="contact-mark">（任意）</span></label>
+    <input type="text" id="xAccount" name="x-account" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例：@akun">
+    <p class="field-note" id="contactNote">お渡しのときのご本人確認や、ご連絡に使います。</p>
 
     <label>備考・ご要望（任意）</label>
     <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
@@ -315,9 +327,12 @@ const BADGE_PRINT_CUT_LINE = true;
 const BADGE_CUT_LINE_PX = 2;   // 線の太さ（287dpi で約 0.18mm）
 /* 印刷モード（ユーザー選択）: 'フチあり' | 'フチなし'。既定はフチあり */
 let borderMode = 'フチあり';
-/* 商品タイプ: 'キーホルダー' | '缶バッジ' */
+/* 商品タイプ: 'キーホルダー' | '缶バッジ' | 'ステッカー' */
 let productType = 'キーホルダー';
 function isBadge(){ return productType === '缶バッジ'; }
+/* ステッカー：キーホルダーの表面と同じ切り抜き・出力で、画像は1枚（裏面・NFCなし） */
+function isSticker(){ return productType === 'ステッカー'; }
+function isKeychain(){ return productType === 'キーホルダー'; }
 
 /* ----- 以降は編集不要 ----- */
 const formCard=document.getElementById('formCard');
@@ -326,7 +341,7 @@ const submitBtn=document.getElementById('submitBtn');
 const agreeTerms=document.getElementById('agreeTerms');
 const termsAgreeLabel=document.getElementById('termsAgreeLabel');
 agreeTerms.addEventListener('change',()=>{
-  submitBtn.disabled=!agreeTerms.checked;
+  submitBtn.disabled=!agreeTerms.checked || submitBtn.dataset.blocked==='1';
   termsAgreeLabel.classList.toggle('done',agreeTerms.checked);
 });
 
@@ -519,9 +534,10 @@ function updateModeLabels(){
     document.getElementById('frontPreviewCap').textContent='点線の丸が缶バッジの表面の目安です。印刷するときは、この位置に切り取り線が入ります';
     return;
   }
+  const item = isSticker() ? 'ステッカー' : 'キーホルダー';
   const cap = borderMode==='フチあり'
-    ? '印刷される用紙の見た目です（フチあり：均一フチ＋下に余白／上部がキーホルダーになります）'
-    : '印刷される用紙の見た目です（フチなし：下に余白／上部がキーホルダーになります）';
+    ? '印刷される用紙の見た目です（フチあり：均一フチ＋下に余白／上部が'+item+'になります）'
+    : '印刷される用紙の見た目です（フチなし：下に余白／上部が'+item+'になります）';
   ['front','back'].forEach(p=>{
     document.getElementById(p+'PreviewLabel').textContent='完成見本（'+borderMode+'）';
     document.getElementById(p+'PreviewCap').textContent=cap;
@@ -535,37 +551,41 @@ document.querySelectorAll('input[name="borderMode"]').forEach(r=>{
   });
 });
 
-/* 商品タイプ切替：キーホルダー／缶バッジで UI・出力を切替 */
+/* 商品タイプ切替：キーホルダー／缶バッジ／ステッカーで UI・出力を切替 */
 function applyProductType(){
   const badge=isBadge();
+  const sticker=isSticker();
+  const single=badge||sticker;   // 画像1枚の商品
   document.getElementById('pageTitle').textContent = badge
     ? 'A-kun Factory 缶バッジ 画像受付'
-    : 'A-kun Factory キーホルダー 画像受付';
+    : (sticker ? 'A-kun Factory ステッカー 画像受付' : 'A-kun Factory キーホルダー 画像受付');
   document.getElementById('pageLead').innerHTML = badge
     ? '缶バッジ用の画像をアップロードしてください（<b>片面・円形 Ø58mm</b>）'
-    : 'キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください';
+    : (sticker ? 'ステッカー用の画像を<b>1枚</b>アップロードしてください（<b>縦向き 54×72mm</b>）'
+               : 'キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください');
 
   document.getElementById('borderCard').style.display = badge ? 'none' : 'block';
-  document.getElementById('backCard').style.display = badge ? 'none' : 'block';
-  document.getElementById('nfcCard').style.display = badge ? 'none' : 'block';
+  document.getElementById('backCard').style.display = single ? 'none' : 'block';
+  document.getElementById('nfcCard').style.display = single ? 'none' : 'block';
 
   document.getElementById('frontStepLabel').textContent = badge
     ? 'STEP 1 — 缶バッジの画像'
-    : 'STEP 2 — 表面（おもて）の画像';
-  document.getElementById('frontSideTitle').textContent = badge ? '画像' : '表面';
+    : (sticker ? 'STEP 2 — ステッカーの画像' : 'STEP 2 — 表面（おもて）の画像');
+  document.getElementById('frontSideTitle').textContent = single ? '画像' : '表面';
   document.getElementById('frontCropHint').textContent = badge
     ? '点線の丸（Ø58mm）を目安に調整'
     : '縦向き（54×72mm）に合わせて調整';
   document.getElementById('frontHint').innerHTML = badge ? BADGE_HINT : KEYCHAIN_HINT;
   document.getElementById('frontFileLabel').textContent =
-    front.hasImage() ? '📷 別の画像に変更' : (badge ? '📷 画像を選択（タップ）' : '📷 表面の画像を選択（タップ）');
+    front.hasImage() ? '📷 別の画像に変更' : (single ? '📷 画像を選択（タップ）' : '📷 表面の画像を選択（タップ）');
 
   document.getElementById('borderStepLabel').textContent = 'STEP 1 — 印刷方法を選ぶ';
   document.getElementById('backStepLabel').textContent = 'STEP 3 — 裏面（うら）の画像';
   document.getElementById('nfcStepLabel').textContent = 'STEP 4 — キーホルダーにかざしたとき開くURL';
-  document.getElementById('formStepLabel').textContent = badge ? 'STEP 2 — ご注文情報' : 'STEP 5 — ご注文情報';
-  document.getElementById('payStepLabel').textContent = badge ? 'STEP 3 — お支払い方法' : 'STEP 6 — お支払い方法';
-  document.getElementById('termsStepLabel').textContent = badge ? 'STEP 4 — 画像使用に関する注意事項' : 'STEP 7 — 画像使用に関する注意事項';
+  const n0 = badge ? 2 : (sticker ? 3 : 5);   // 「ご注文情報」の STEP 番号
+  document.getElementById('formStepLabel').textContent = 'STEP '+n0+' — ご注文情報';
+  document.getElementById('payStepLabel').textContent = 'STEP '+(n0+1)+' — お支払い方法';
+  document.getElementById('termsStepLabel').textContent = 'STEP '+(n0+2)+' — 画像使用に関する注意事項';
   updatePayUI();
 
   const stage=document.getElementById('frontStage');
@@ -595,6 +615,7 @@ var accessPassword = (function(){ try{ return sessionStorage.getItem('gate_pw') 
 var appConfig = null;      // GAS から受け取る公開設定（価格・SquareアプリID 等）
 var squareCard = null;     // Square Web Payments SDK のカード入力欄
 var paymentMethod = 'card';
+var isPreorder = false;    // 事前受付中（カードのみ・メールかXアカウント必須）。GAS の config で決まる
 const statusBox = statusEl;
 
 function yen(n){ return '¥' + Number(n).toLocaleString('ja-JP'); }
@@ -643,12 +664,64 @@ function loadScript(src){
   });
 }
 
+/* X アカウントを「@ユーザー名」にそろえる（GAS 側 normalizeXAccount_ と同じ規則）。形式が違えば空文字 */
+function normalizeXAccount(s){
+  let v=String(s||'').trim().replace(/^＠/,'@');
+  const m=v.match(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/@?([^\/?#\s]+)/i);
+  if(m) v=m[1];
+  v=v.replace(/^@/,'');
+  return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@'+v : '';
+}
+
+function fmtJst(iso){
+  const d=new Date(iso);
+  return d.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit'});
+}
+
+/* 事前受付中：現金・BOOTH を隠してカードのみ、メールか X アカウントを必須にする */
+function applyPhase(){
+  const banner=document.getElementById('phaseBanner');
+  document.querySelectorAll('.contact-mark').forEach(el=>{
+    el.className = isPreorder ? 'contact-mark req-or' : 'contact-mark';
+    el.textContent = isPreorder ? 'どちらか必須' : '（任意）';
+  });
+  document.getElementById('contactNote').textContent = isPreorder
+    ? 'メールアドレスかXアカウントのどちらか1つをご入力ください。お渡しのときのご本人確認や、ご連絡に使います。'
+    : 'お渡しのときのご本人確認や、ご連絡に使います。';
+  ['cash','booth'].forEach(v=>{
+    const input=document.querySelector('input[name="paymentMethod"][value="'+v+'"]');
+    input.closest('label').style.display = isPreorder ? 'none' : '';
+  });
+  if(isPreorder){
+    const until = appConfig && appConfig.preorderUntil ? fmtJst(appConfig.preorderUntil) : '';
+    banner.innerHTML = '<b>ただいま事前受付中です</b>'+(until ? '（'+until+' まで）' : '')+'<br>'
+      + '事前受付は<b>クレジットカード払いのみ</b>です。<b>メールアドレスかXアカウントのどちらか</b>をご入力ください。<br>'
+      + 'ご注文の品は前日までに印刷してご用意し、当日ブースで受付番号と引き換えにお渡しします。';
+    banner.style.display='block';
+    if(paymentMethod!=='card'){
+      paymentMethod='card';
+      document.querySelector('input[name="paymentMethod"][value="card"]').checked=true;
+    }
+  }else{
+    banner.style.display='none';
+  }
+  updatePayUI();
+}
+
 function disableCardOption(msg){
   const cardStatus=document.getElementById('cardStatus');
   cardStatus.textContent=msg;
   const opt=document.getElementById('payCardOption');
   opt.classList.add('disabled');
   opt.querySelector('input').disabled=true;
+  if(isPreorder){
+    // 事前受付はカードのみなので、カードが使えなければ送信できない
+    cardStatus.textContent=msg+'（事前受付はカード払いのみのため、いまは送信できません）';
+    submitBtn.disabled=true;
+    submitBtn.dataset.blocked='1';
+    updatePayUI();
+    return;
+  }
   if(paymentMethod==='card'){
     paymentMethod='cash';
     document.querySelector('input[name="paymentMethod"][value="cash"]').checked=true;
@@ -680,7 +753,8 @@ async function initPayments(){
     disableCardOption('設定エラー：'+(appConfig.message||''));
     return;
   }
-  updatePayUI();
+  isPreorder = appConfig.phase==='preorder';
+  applyPhase();
   const sq=appConfig.square||{};
   if(!sq.enabled){ disableCardOption('現在カード決済は準備中です（現金またはBOOTHをお選びください）'); return; }
   document.getElementById('sandboxNote').style.display = sq.env==='sandbox' ? 'block' : 'none';
@@ -713,6 +787,7 @@ function showDone(res){
   if(res.paymentMethod==='card'){
     html+='カードでのお支払い（'+yen(res.amount)+'）が<br>完了しました。';
     if(res.receiptUrl) html+='<br><a href="'+res.receiptUrl+'" target="_blank" rel="noopener">Square の領収書を見る</a>';
+    if(res.phase==='preorder') html+='<br><br><b>当日ブースでこの受付番号をお伝えください。</b><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else if(res.paymentMethod==='cash'){
     html+='<b>会場でこの受付番号をスタッフに伝え、<br>'+yen(res.amount)+' を現金でお支払いください。</b><br><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else{
@@ -739,11 +814,16 @@ submitBtn.addEventListener('click',async()=>{
   const name=document.getElementById('buyerName').value.trim();
   const orderId=paymentMethod==='booth' ? document.getElementById('orderId').value.trim() : '';
   const email=document.getElementById('email').value.trim();
-  if(!front.hasImage()){alert(isBadge()?'画像を選択してください':'表面の画像を選択してください');return;}
-  if(!isBadge() && !back.hasImage()){alert('裏面の画像を選択してください');return;}
+  const xRaw=document.getElementById('xAccount').value.trim();
+  const xAccount=normalizeXAccount(xRaw);
+  if(!front.hasImage()){alert(isKeychain()?'表面の画像を選択してください':'画像を選択してください');return;}
+  if(isKeychain() && !back.hasImage()){alert('裏面の画像を選択してください');return;}
   if(paymentMethod==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
   if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
-  const nfcUrlValue=isBadge() ? '' : nfcUrlInput.value.trim();
+  if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
+  if(isPreorder && paymentMethod!=='card'){alert('事前受付はクレジットカード払いのみです');return;}
+  if(isPreorder && !email && !xAccount){alert('事前受付では、メールアドレスかXアカウントのどちらかを入力してください');return;}
+  const nfcUrlValue=isKeychain() ? nfcUrlInput.value.trim() : '';
   if(nfcUrlValue){
     let nfcUrlObj;
     try{ nfcUrlObj=new URL(nfcUrlValue); }catch(e){ alert('URLは http:// または https:// で始めてください'); return; }
@@ -759,12 +839,12 @@ submitBtn.addEventListener('click',async()=>{
     paymentMethod,
     imageFront: front.renderOutput(),
     borderMode: isBadge() ? '' : borderMode,
-    name, orderId, email,
+    name, orderId, email, xAccount,
     note: document.getElementById('note').value.trim(),
     nfcUrl: nfcUrlValue,
     submittedAt: new Date().toISOString()
   };
-  if(!isBadge()){ payload.imageBack = back.renderOutput(); }
+  if(isKeychain()){ payload.imageBack = back.renderOutput(); }
 
   try{
     if(paymentMethod==='card'){

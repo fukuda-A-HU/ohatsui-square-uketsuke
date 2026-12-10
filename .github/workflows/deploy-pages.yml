@@ -1,15 +1,15 @@
 name: Deploy to GitHub Pages
 
-# main への push で公開。期限（2026-12-06 23:59 JST）を過ぎたら
+# main への push で公開。期限（2026-12-19 18:00 JST）を過ぎたら
 # スケジュール実行で「受付終了」ページに差し替える。
 on:
   push:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # 2026-12-07 00:05 / 00:30 JST（UTC で 12/6 15:05 / 15:30）。GitHub の cron は遅れることがあるので2回
-    - cron: '5 15 6 12 *'
-    - cron: '30 15 6 12 *'
+    # 2026-12-19 18:05 / 18:30 JST（UTC で 12/19 9:05 / 9:30）。GitHub の cron は遅れることがあるので2回
+    - cron: '5 9 19 12 *'
+    - cron: '30 9 19 12 *'
 
 permissions:
   contents: read

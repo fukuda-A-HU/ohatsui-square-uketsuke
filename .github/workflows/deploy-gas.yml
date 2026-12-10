@@ -7,7 +7,7 @@ name: Deploy GAS
 #   - デプロイ後の疎通確認に失敗したら、直前のバージョンに自動で戻す
 on:
   push:
-    branches: [main]
+    branches: [main, feat/gas-auto-deploy]  # TEMP: マージ前の試験用。PR 前に外す
     paths: ['gas/**']
   workflow_dispatch:
 

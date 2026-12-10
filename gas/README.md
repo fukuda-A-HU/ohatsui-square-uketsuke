@@ -46,7 +46,7 @@ Script Properties の `SQUARE_ENV` を `production` にし、`SQUARE_ACCESS_TOKE
 - `PREORDER_UNTIL` … この時刻までは事前受付（カード払いのみ、メールアドレスか X アカウントのどちらかが必須）
 - `PICKUP_NOTE` … 事前受付の受付完了メールに書く、受け取り方
 - `EVENT_KEY` … 記録先をイベントごとに分ける。`新宿` なら Drive フォルダ「画像受付_Square決済_新宿」とスプレッドシート「画像受付_Square決済ログ_新宿」を新しく作る（ID は Script Properties の `LOG_SHEET_ID_新宿`）。空にすると福岡のときの記録先を使う
-- `PRICES` … 商品ごとの金額（円）
+- `PRICES` … 商品ごとの金額（円）。キーホルダー 1000 / 缶バッジ 500 / ステッカー 200。ステッカーはキーホルダーの表面と同じ 54×72mm の画像1枚で、フチあり・なしを選べる（裏面・NFC URL はなし）
 - `FOLDER_ID` / `SHEET_ID` … 空なら自動作成
 
 ## 記録されるもの

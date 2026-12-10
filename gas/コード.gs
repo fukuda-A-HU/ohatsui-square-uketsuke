@@ -42,7 +42,8 @@ const EVENT_KEY = '新宿';
 // 価格（円・税込）。カード決済の金額はここで決まる
 const PRICES = {
   'キーホルダー': 1000,
-  '缶バッジ': 500
+  '缶バッジ': 500,
+  'ステッカー': 200     // キーホルダーの表面と同じ 54×72mm の画像1枚（裏面・NFCなし）
 };
 
 const SQUARE_API_VERSION = '2025-01-23';
@@ -92,8 +93,9 @@ function doPost(e) {
 }
 
 function handleSubmit_(data) {
-  const productType = (data.productType === '缶バッジ') ? '缶バッジ' : 'キーホルダー';
+  const productType = (data.productType === '缶バッジ' || data.productType === 'ステッカー') ? data.productType : 'キーホルダー';
   const isBadge = productType === '缶バッジ';
+  const needsBack = productType === 'キーホルダー';   // 裏面があるのはキーホルダーだけ
   const method = ['card', 'cash', 'booth'].indexOf(data.paymentMethod) >= 0 ? data.paymentMethod : '';
   if (!method) return jsonOut({ status: 'error', message: '支払い方法を選んでください' });
 
@@ -140,6 +142,7 @@ function handleSubmit_(data) {
   const folder = getUploadFolder_();
   const files = {};
   [['Front', '表'], ['Back', '裏']].forEach(function (pair) {
+    if (pair[0] === 'Back' && !needsBack) return;   // 缶バッジ・ステッカーは裏面を保存しない
     const dataUrl = data['image' + pair[0]];
     if (!dataUrl) return;
     const m = String(dataUrl).match(/^data:(image\/[\w.+-]+);base64,(.+)$/);
@@ -150,9 +153,9 @@ function handleSubmit_(data) {
   });
   const trashAll = () => Object.keys(files).forEach(k => { try { files[k].setTrashed(true); } catch (e) {} });
 
-  if (!files.Front || (!isBadge && !files.Back)) {
+  if (!files.Front || (needsBack && !files.Back)) {
     trashAll();
-    return jsonOut({ status: 'error', message: isBadge ? '画像がありません' : '表面・裏面の画像がそろっていません' });
+    return jsonOut({ status: 'error', message: needsBack ? '表面・裏面の画像がそろっていません' : '画像がありません' });
   }
 
   // 2) カード払いなら Square で決済
@@ -180,7 +183,7 @@ function handleSubmit_(data) {
       '日時': new Date(), '受付番号': receiptNo, 'お名前': data.name || '', 'BOOTH注文番号': data.orderId || '',
       'メール': email, '備考': data.note || '',
       '表URL': files.Front.getUrl(), '裏URL': files.Back ? files.Back.getUrl() : '', 'フチ設定': mode,
-      'NFC URL': data.nfcUrl || '', '商品タイプ': productType,
+      'NFC URL': needsBack ? (data.nfcUrl || '') : '', '商品タイプ': productType,
       '支払い方法': PAYMENT_LABELS[method], '金額': method === 'booth' ? '' : amount,
       'Square決済ID': payment ? payment.id : '',
       '決済ステータス': payment ? payment.status : (method === 'cash' ? '未収' : ''),
@@ -198,7 +201,7 @@ function handleSubmit_(data) {
       const mail = buildConfirmationMail_({
         name: data.name, receiptNo: receiptNo, productType: productType, mode: mode, method: method,
         amount: amount, orderId: data.orderId, receiptUrl: payment ? (payment.receipt_url || '') : '',
-        nfcUrl: data.nfcUrl, note: data.note, phase: phase
+        nfcUrl: needsBack ? data.nfcUrl : '', note: data.note, phase: phase
       });
       MailApp.sendEmail({ to: email, subject: mail.subject, body: mail.body, name: MAIL_FROM_NAME });
       mailSent = true;
@@ -275,7 +278,7 @@ function normalizeXAccount_(s) {
 /** 受付完了メールの件名と本文（プレーンテキスト） */
 function buildConfirmationMail_(o) {
   const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
-  const product = o.productType === '缶バッジ' ? '缶バッジ' : 'キーホルダー（' + o.mode + '）';
+  const product = o.productType === '缶バッジ' ? '缶バッジ' : o.productType + '（' + o.mode + '）';
   const lines = [
     String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',
     '',

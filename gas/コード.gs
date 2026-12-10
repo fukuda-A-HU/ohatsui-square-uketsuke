@@ -9,6 +9,11 @@
  *   - cash  … 会場で現金払い（決済はせず「現金・未収」として記録）
  *   - booth … BOOTH で注文済み（注文番号必須、決済なし）
  *
+ * 受付区分:
+ *   - 事前受付（OPEN_FROM 〜 PREORDER_UNTIL）… カード払いのみ。メールアドレスか X アカウントのどちらかが必須。
+ *     事前受付分は前日までに印刷しておき、当日ブースで渡す
+ *   - 当日受付（PREORDER_UNTIL 〜 OPEN_UNTIL）… カード・現金・BOOTH。連絡先は任意
+ *
  * 秘密情報はコードに書かず、Script Properties に入れます（gas/README.md 参照）:
  *   ACCESS_PASSWORD      … 受付ページのパスワード（ページ側と同じもの）
  *   SQUARE_ACCESS_TOKEN  … Square アクセストークン（絶対に公開しない）
@@ -19,12 +24,20 @@
 
 // ▼▼▼ 設定 ▼▼▼
 const FOLDER_ID   = '';                       // 保存先フォルダID。空なら FOLDER_NAME を自動作成
-const FOLDER_NAME = '画像受付_Square決済';      // FOLDER_ID が空のときに使う保存先フォルダ名
+const FOLDER_NAME = '画像受付_Square決済';      // FOLDER_ID が空のときに使う保存先フォルダ名（EVENT_KEY があれば末尾に付く）
 const SHEET_ID    = '';                       // 記録用スプレッドシートID。空なら自動作成して以降使い回す
 
 // 受付期間（日本時間）。この期間外の送信・決済はすべて拒否する
-const OPEN_FROM  = new Date('2026-12-05T00:00:00+09:00');
-const OPEN_UNTIL = new Date('2026-12-06T23:59:59+09:00');
+// VketReal 2026 Winter（新宿住友ビル 三角広場）12/19（土）出展用。開場 10:00、ブースエリアは 18:00 まで
+const OPEN_FROM      = new Date('2026-12-10T00:00:00+09:00');
+const PREORDER_UNTIL = new Date('2026-12-19T10:00:00+09:00'); // この時刻までは事前受付（カードのみ・連絡先必須）
+const OPEN_UNTIL     = new Date('2026-12-19T18:00:00+09:00');
+
+// 受付完了メールに書く、事前受付分の受け取り方
+const PICKUP_NOTE = '12月19日（土）VketReal 2026 Winter（新宿住友ビル 三角広場）のブースで、受付番号をお伝えください。';
+
+// 記録先をイベントごとに分ける。Drive フォルダ名とスプレッドシート名の末尾に付く（空なら福岡のときと同じ記録先）
+const EVENT_KEY = '新宿';
 
 // 価格（円・税込）。カード決済の金額はここで決まる
 const PRICES = {
@@ -45,10 +58,11 @@ const SQUARE_IDS = {
 // ▲▲▲ 設定 ▲▲▲
 
 const PAYMENT_LABELS = { card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み' };
+const PHASE_LABELS = { preorder: '事前受付', venue: '当日受付' };
 
 /** 疎通確認用。デプロイ後にブラウザで /exec を開くと OK 表示になります（秘密情報は返しません）。 */
 function doGet() {
-  return jsonOut({ status: 'ok', message: 'receiver is running', open: isOpen_() });
+  return jsonOut({ status: 'ok', message: 'receiver is running', open: isOpen_(), phase: isOpen_() ? currentPhase_() : '' });
 }
 
 function doPost(e) {
@@ -82,6 +96,26 @@ function handleSubmit_(data) {
   const isBadge = productType === '缶バッジ';
   const method = ['card', 'cash', 'booth'].indexOf(data.paymentMethod) >= 0 ? data.paymentMethod : '';
   if (!method) return jsonOut({ status: 'error', message: '支払い方法を選んでください' });
+
+  // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
+  const phase = currentPhase_();
+  const email = String(data.email || '').trim();
+  if (email && !isEmail_(email)) {
+    return jsonOut({ status: 'error', message: 'メールアドレスの形式が正しくありません' });
+  }
+  const xRaw = String(data.xAccount || '').trim();
+  const xAccount = normalizeXAccount_(xRaw);
+  if (xRaw && !xAccount) {
+    return jsonOut({ status: 'error', message: 'Xアカウントの形式が正しくありません（例：@akun）' });
+  }
+  if (phase === 'preorder') {
+    if (method !== 'card') {
+      return jsonOut({ status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' });
+    }
+    if (!email && !xAccount) {
+      return jsonOut({ status: 'error', code: 'preorder', message: '事前受付では、メールアドレスかXアカウントのどちらかを入力してください' });
+    }
+  }
   if (method === 'booth' && !String(data.orderId || '').trim()) {
     return jsonOut({ status: 'error', message: 'BOOTHの注文番号を入力してください' });
   }
@@ -129,8 +163,8 @@ function handleSubmit_(data) {
       idempotencyKey: String(data.idempotencyKey || Utilities.getUuid()).slice(0, 45),
       amount: amount,
       referenceId: receiptNo,
-      note: productType + ' / ' + (data.name || '') + ' / 受付番号 ' + receiptNo,
-      email: data.email
+      note: productType + ' / ' + (data.name || '') + ' / 受付番号 ' + receiptNo + ' / ' + PHASE_LABELS[phase],
+      email: email
     });
     if (!result.ok) {
       trashAll();
@@ -140,28 +174,33 @@ function handleSubmit_(data) {
   }
 
   // 3) スプレッドシートに記録（画像と決済は完了しているので、記録失敗でも成功を返す）
+  //    列は見出しの名前で探して書く（印刷アプリが足した「印刷状況」列などとずれないように）
   try {
-    getLogSheet_().appendRow([
-      new Date(), receiptNo, data.name || '', data.orderId || '', data.email || '', data.note || '',
-      files.Front.getUrl(), files.Back ? files.Back.getUrl() : '', mode, data.nfcUrl || '', productType,
-      PAYMENT_LABELS[method], method === 'booth' ? '' : amount,
-      payment ? payment.id : '', payment ? payment.status : (method === 'cash' ? '未収' : ''),
-      payment ? (payment.receipt_url || '') : ''
-    ]);
+    appendLogRow_(getLogSheet_(), {
+      '日時': new Date(), '受付番号': receiptNo, 'お名前': data.name || '', 'BOOTH注文番号': data.orderId || '',
+      'メール': email, '備考': data.note || '',
+      '表URL': files.Front.getUrl(), '裏URL': files.Back ? files.Back.getUrl() : '', 'フチ設定': mode,
+      'NFC URL': data.nfcUrl || '', '商品タイプ': productType,
+      '支払い方法': PAYMENT_LABELS[method], '金額': method === 'booth' ? '' : amount,
+      'Square決済ID': payment ? payment.id : '',
+      '決済ステータス': payment ? payment.status : (method === 'cash' ? '未収' : ''),
+      'Squareレシート': payment ? (payment.receipt_url || '') : '',
+      'Xアカウント': xAccount, '受付区分': PHASE_LABELS[phase]
+    });
   } catch (logErr) {
     Logger.log('スプレッドシート記録に失敗しました: ' + logErr);
   }
 
   // 4) 受付完了メール（メールアドレスがあるときだけ。送れなくても注文は成功扱い）
   let mailSent = false;
-  if (isEmail_(data.email)) {
+  if (isEmail_(email)) {
     try {
       const mail = buildConfirmationMail_({
         name: data.name, receiptNo: receiptNo, productType: productType, mode: mode, method: method,
         amount: amount, orderId: data.orderId, receiptUrl: payment ? (payment.receipt_url || '') : '',
-        nfcUrl: data.nfcUrl, note: data.note
+        nfcUrl: data.nfcUrl, note: data.note, phase: phase
       });
-      MailApp.sendEmail({ to: String(data.email).trim(), subject: mail.subject, body: mail.body, name: MAIL_FROM_NAME });
+      MailApp.sendEmail({ to: email, subject: mail.subject, body: mail.body, name: MAIL_FROM_NAME });
       mailSent = true;
     } catch (mailErr) {
       Logger.log('受付完了メールの送信に失敗しました: ' + mailErr);
@@ -171,6 +210,7 @@ function handleSubmit_(data) {
   return jsonOut({
     status: 'ok',
     mailSent: mailSent,
+    phase: phase,
     receiptNo: receiptNo,
     paymentMethod: method,
     amount: method === 'booth' ? 0 : amount,
@@ -220,6 +260,18 @@ function isEmail_(s) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim());
 }
 
+/**
+ * X（旧Twitter）のアカウントを「@ユーザー名」にそろえる。形式が違えば空文字。
+ * 受け付ける形：akun / @akun / ＠akun / https://x.com/akun / twitter.com/akun?s=20
+ */
+function normalizeXAccount_(s) {
+  let v = String(s || '').trim().replace(/^＠/, '@');
+  const m = v.match(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/@?([^\/?#\s]+)/i);
+  if (m) v = m[1];
+  v = v.replace(/^@/, '');
+  return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@' + v : '';
+}
+
 /** 受付完了メールの件名と本文（プレーンテキスト） */
 function buildConfirmationMail_(o) {
   const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
@@ -247,6 +299,11 @@ function buildConfirmationMail_(o) {
   if (o.nfcUrl) lines.push('キーホルダーにかざしたとき開くURL：' + o.nfcUrl);
   if (o.note) lines.push('備考：' + o.note);
   lines.push('');
+  if (o.phase === 'preorder') {
+    lines.push('事前受付のご注文は、前日までに印刷してご用意します。');
+    lines.push('お受け取り：' + PICKUP_NOTE);
+    lines.push('');
+  }
   if (o.method === 'cash') {
     lines.push('会場でこの受付番号をスタッフに伝えて、' + yen(o.amount) + ' を現金でお支払いください。');
     lines.push('');
@@ -269,11 +326,12 @@ function buildConfirmationMail_(o) {
  */
 function sendTestMail() {
   const me = Session.getEffectiveUser().getEmail();
-  ['card', 'cash'].forEach(function (method) {
+  [['card', 'preorder'], ['cash', 'venue']].forEach(function (pair) {
+    const method = pair[0];
     const mail = buildConfirmationMail_({
       name: 'テスト', receiptNo: '000000-TEST', productType: 'キーホルダー', mode: 'フチあり', method: method,
       amount: PRICES['キーホルダー'], orderId: '', receiptUrl: method === 'card' ? 'https://squareup.com/receipt/preview/xxxx' : '',
-      nfcUrl: 'https://example.com/', note: ''
+      nfcUrl: 'https://example.com/', note: '', phase: pair[1]
     });
     MailApp.sendEmail({ to: me, subject: '[見本] ' + mail.subject, body: mail.body, name: MAIL_FROM_NAME });
   });
@@ -305,6 +363,8 @@ function publicConfig_() {
     status: 'ok',
     prices: PRICES,
     openUntil: OPEN_UNTIL.toISOString(),
+    phase: currentPhase_(),
+    preorderUntil: PREORDER_UNTIL.toISOString(),
     square: {
       env: isProduction_() ? 'production' : 'sandbox',
       appId: appId,
@@ -325,26 +385,61 @@ function isOpen_() {
   return now >= OPEN_FROM && now <= OPEN_UNTIL;
 }
 
-/** FOLDER_ID があればそれを、無ければ FOLDER_NAME のフォルダを取得（無ければ作成）。 */
-function getUploadFolder_() {
-  if (FOLDER_ID) return DriveApp.getFolderById(FOLDER_ID);
-  const it = DriveApp.getFoldersByName(FOLDER_NAME);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
+/** 'preorder'（事前受付）か 'venue'（当日受付）。期間外の判定は isOpen_ で別にする */
+function currentPhase_() {
+  return new Date() < PREORDER_UNTIL ? 'preorder' : 'venue';
 }
 
-/** 記録用スプレッドシートの先頭シート。SHEET_ID → Script Properties の LOG_SHEET_ID → 新規作成 の順で探す */
+function eventSuffix_() {
+  return EVENT_KEY ? '_' + EVENT_KEY : '';
+}
+
+/** FOLDER_ID があればそれを、無ければ FOLDER_NAME（＋EVENT_KEY）のフォルダを取得（無ければ作成）。 */
+function getUploadFolder_() {
+  if (FOLDER_ID) return DriveApp.getFolderById(FOLDER_ID);
+  const name = FOLDER_NAME + eventSuffix_();
+  const it = DriveApp.getFoldersByName(name);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+}
+
+const LOG_HEADER = ['日時', '受付番号', 'お名前', 'BOOTH注文番号', 'メール', '備考', '表URL', '裏URL', 'フチ設定',
+  'NFC URL', '商品タイプ', '支払い方法', '金額', 'Square決済ID', '決済ステータス', 'Squareレシート',
+  'Xアカウント', '受付区分'];
+
+/**
+ * 記録用スプレッドシートの先頭シート。
+ * SHEET_ID → Script Properties の LOG_SHEET_ID（EVENT_KEY があれば LOG_SHEET_ID_新宿 など）→ 新規作成 の順で探す
+ */
 function getLogSheet_() {
-  const HEADER = ['日時', '受付番号', 'お名前', 'BOOTH注文番号', 'メール', '備考', '表URL', '裏URL', 'フチ設定',
-    'NFC URL', '商品タイプ', '支払い方法', '金額', 'Square決済ID', '決済ステータス', 'Squareレシート'];
   if (SHEET_ID) return SpreadsheetApp.openById(SHEET_ID).getSheets()[0];
   const props = PropertiesService.getScriptProperties();
-  const savedId = props.getProperty('LOG_SHEET_ID');
+  const propKey = 'LOG_SHEET_ID' + eventSuffix_();
+  const savedId = props.getProperty(propKey);
   if (savedId) return SpreadsheetApp.openById(savedId).getSheets()[0];
-  const ss = SpreadsheetApp.create('画像受付_Square決済ログ');
+  const ss = SpreadsheetApp.create('画像受付_Square決済ログ' + eventSuffix_());
   const sheet = ss.getSheets()[0];
-  sheet.appendRow(HEADER);
-  props.setProperty('LOG_SHEET_ID', ss.getId());
+  sheet.appendRow(LOG_HEADER);
+  props.setProperty(propKey, ss.getId());
   return sheet;
+}
+
+/** 見出しの名前で列を探して1行足す。見出しに無い列は右端に足す */
+function appendLogRow_(sheet, record) {
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
+  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  let width = header.filter(String).length ? lastCol : 0;
+  Object.keys(record).forEach(function (name) {
+    if (header.indexOf(name) < 0) {
+      sheet.getRange(1, width + 1).setValue(name);
+      header[width] = name;
+      width++;
+    }
+  });
+  const row = [];
+  for (let i = 0; i < width; i++) {
+    row.push(Object.prototype.hasOwnProperty.call(record, header[i]) ? record[header[i]] : '');
+  }
+  sheet.appendRow(row);
 }
 
 // ───────────── 印刷アプリ用の管理 API ─────────────
@@ -407,7 +502,10 @@ function adminList_() {
       paymentStatus: String(r[col('決済ステータス')] || ''),
       frontId: driveFileId_(r[col('表URL')]),
       backId: driveFileId_(r[col('裏URL')]),
-      printStatus: String(r[statusCol - 1] || '')
+      printStatus: String(r[statusCol - 1] || ''),
+      // 新宿から足した項目（古い記録には無いので空）
+      xAccount: col('Xアカウント') >= 0 ? String(r[col('Xアカウント')] || '') : '',
+      phase: col('受付区分') >= 0 ? String(r[col('受付区分')] || '') : ''
     });
   }
   return { status: 'ok', orders: orders };

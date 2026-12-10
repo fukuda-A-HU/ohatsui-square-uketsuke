@@ -99,6 +99,10 @@
   .receipt .no{font-size:28px;font-weight:800;letter-spacing:.08em;color:var(--text);margin:4px 0;}
   #status{white-space:pre-line;}
   #newOrderBtn{background:var(--accent2);margin-top:12px;}
+  .phase-banner{background:#eef7fb;border:2px solid var(--accent2);border-radius:12px;padding:12px 14px;
+    font-size:13.5px;margin-bottom:16px;}
+  .phase-banner b{color:var(--accent2);}
+  .req-or{color:var(--accent);font-size:12px;font-weight:700;}
 </style>
 </head>
 <body>
@@ -107,6 +111,8 @@
     <h1 id="pageTitle">A-kun Factory キーホルダー 画像受付</h1>
     <p id="pageLead">キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください</p>
   </header>
+
+  <div id="phaseBanner" class="phase-banner" style="display:none;"></div>
 
   <div id="configWarn" class="config-warn" style="display:none;">
     ⚠ 送信先（Google Apps Script）が未設定です。管理者はファイル冒頭の <b>ENDPOINT_URL</b> を設定してください。
@@ -208,9 +214,13 @@
     <label>お名前・ハンドルネーム</label>
     <input type="text" id="buyerName" name="name" autocomplete="name" placeholder="例：あくん">
 
-    <label>メールアドレス（任意）</label>
+    <label>メールアドレス <span class="contact-mark">（任意）</span></label>
     <input type="email" id="email" name="email" autocomplete="email" placeholder="例：you@example.com">
     <p class="field-note">入力すると、受付番号とご注文の内容をメールでお送りします。</p>
+
+    <label>Xアカウント <span class="contact-mark">（任意）</span></label>
+    <input type="text" id="xAccount" name="x-account" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例：@akun">
+    <p class="field-note" id="contactNote">お渡しのときのご本人確認や、ご連絡に使います。</p>
 
     <label>備考・ご要望（任意）</label>
     <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
@@ -326,7 +336,7 @@ const submitBtn=document.getElementById('submitBtn');
 const agreeTerms=document.getElementById('agreeTerms');
 const termsAgreeLabel=document.getElementById('termsAgreeLabel');
 agreeTerms.addEventListener('change',()=>{
-  submitBtn.disabled=!agreeTerms.checked;
+  submitBtn.disabled=!agreeTerms.checked || submitBtn.dataset.blocked==='1';
   termsAgreeLabel.classList.toggle('done',agreeTerms.checked);
 });
 
@@ -595,6 +605,7 @@ var accessPassword = (function(){ try{ return sessionStorage.getItem('gate_pw') 
 var appConfig = null;      // GAS から受け取る公開設定（価格・SquareアプリID 等）
 var squareCard = null;     // Square Web Payments SDK のカード入力欄
 var paymentMethod = 'card';
+var isPreorder = false;    // 事前受付中（カードのみ・メールかXアカウント必須）。GAS の config で決まる
 const statusBox = statusEl;
 
 function yen(n){ return '¥' + Number(n).toLocaleString('ja-JP'); }
@@ -643,12 +654,64 @@ function loadScript(src){
   });
 }
 
+/* X アカウントを「@ユーザー名」にそろえる（GAS 側 normalizeXAccount_ と同じ規則）。形式が違えば空文字 */
+function normalizeXAccount(s){
+  let v=String(s||'').trim().replace(/^＠/,'@');
+  const m=v.match(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/@?([^\/?#\s]+)/i);
+  if(m) v=m[1];
+  v=v.replace(/^@/,'');
+  return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@'+v : '';
+}
+
+function fmtJst(iso){
+  const d=new Date(iso);
+  return d.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit'});
+}
+
+/* 事前受付中：現金・BOOTH を隠してカードのみ、メールか X アカウントを必須にする */
+function applyPhase(){
+  const banner=document.getElementById('phaseBanner');
+  document.querySelectorAll('.contact-mark').forEach(el=>{
+    el.className = isPreorder ? 'contact-mark req-or' : 'contact-mark';
+    el.textContent = isPreorder ? 'どちらか必須' : '（任意）';
+  });
+  document.getElementById('contactNote').textContent = isPreorder
+    ? 'メールアドレスかXアカウントのどちらか1つをご入力ください。お渡しのときのご本人確認や、ご連絡に使います。'
+    : 'お渡しのときのご本人確認や、ご連絡に使います。';
+  ['cash','booth'].forEach(v=>{
+    const input=document.querySelector('input[name="paymentMethod"][value="'+v+'"]');
+    input.closest('label').style.display = isPreorder ? 'none' : '';
+  });
+  if(isPreorder){
+    const until = appConfig && appConfig.preorderUntil ? fmtJst(appConfig.preorderUntil) : '';
+    banner.innerHTML = '<b>ただいま事前受付中です</b>'+(until ? '（'+until+' まで）' : '')+'<br>'
+      + '事前受付は<b>クレジットカード払いのみ</b>です。<b>メールアドレスかXアカウントのどちらか</b>をご入力ください。<br>'
+      + 'ご注文の品は前日までに印刷してご用意し、当日ブースで受付番号と引き換えにお渡しします。';
+    banner.style.display='block';
+    if(paymentMethod!=='card'){
+      paymentMethod='card';
+      document.querySelector('input[name="paymentMethod"][value="card"]').checked=true;
+    }
+  }else{
+    banner.style.display='none';
+  }
+  updatePayUI();
+}
+
 function disableCardOption(msg){
   const cardStatus=document.getElementById('cardStatus');
   cardStatus.textContent=msg;
   const opt=document.getElementById('payCardOption');
   opt.classList.add('disabled');
   opt.querySelector('input').disabled=true;
+  if(isPreorder){
+    // 事前受付はカードのみなので、カードが使えなければ送信できない
+    cardStatus.textContent=msg+'（事前受付はカード払いのみのため、いまは送信できません）';
+    submitBtn.disabled=true;
+    submitBtn.dataset.blocked='1';
+    updatePayUI();
+    return;
+  }
   if(paymentMethod==='card'){
     paymentMethod='cash';
     document.querySelector('input[name="paymentMethod"][value="cash"]').checked=true;
@@ -680,7 +743,8 @@ async function initPayments(){
     disableCardOption('設定エラー：'+(appConfig.message||''));
     return;
   }
-  updatePayUI();
+  isPreorder = appConfig.phase==='preorder';
+  applyPhase();
   const sq=appConfig.square||{};
   if(!sq.enabled){ disableCardOption('現在カード決済は準備中です（現金またはBOOTHをお選びください）'); return; }
   document.getElementById('sandboxNote').style.display = sq.env==='sandbox' ? 'block' : 'none';
@@ -713,6 +777,7 @@ function showDone(res){
   if(res.paymentMethod==='card'){
     html+='カードでのお支払い（'+yen(res.amount)+'）が<br>完了しました。';
     if(res.receiptUrl) html+='<br><a href="'+res.receiptUrl+'" target="_blank" rel="noopener">Square の領収書を見る</a>';
+    if(res.phase==='preorder') html+='<br><br><b>当日ブースでこの受付番号をお伝えください。</b><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else if(res.paymentMethod==='cash'){
     html+='<b>会場でこの受付番号をスタッフに伝え、<br>'+yen(res.amount)+' を現金でお支払いください。</b><br><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else{
@@ -739,10 +804,15 @@ submitBtn.addEventListener('click',async()=>{
   const name=document.getElementById('buyerName').value.trim();
   const orderId=paymentMethod==='booth' ? document.getElementById('orderId').value.trim() : '';
   const email=document.getElementById('email').value.trim();
+  const xRaw=document.getElementById('xAccount').value.trim();
+  const xAccount=normalizeXAccount(xRaw);
   if(!front.hasImage()){alert(isBadge()?'画像を選択してください':'表面の画像を選択してください');return;}
   if(!isBadge() && !back.hasImage()){alert('裏面の画像を選択してください');return;}
   if(paymentMethod==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
   if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
+  if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
+  if(isPreorder && paymentMethod!=='card'){alert('事前受付はクレジットカード払いのみです');return;}
+  if(isPreorder && !email && !xAccount){alert('事前受付では、メールアドレスかXアカウントのどちらかを入力してください');return;}
   const nfcUrlValue=isBadge() ? '' : nfcUrlInput.value.trim();
   if(nfcUrlValue){
     let nfcUrlObj;
@@ -759,7 +829,7 @@ submitBtn.addEventListener('click',async()=>{
     paymentMethod,
     imageFront: front.renderOutput(),
     borderMode: isBadge() ? '' : borderMode,
-    name, orderId, email,
+    name, orderId, email, xAccount,
     note: document.getElementById('note').value.trim(),
     nfcUrl: nfcUrlValue,
     submittedAt: new Date().toISOString()

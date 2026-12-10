@@ -7,7 +7,8 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { webcrypto as crypto } from 'node:crypto';
 
-const OPEN_UNTIL = process.env.OPEN_UNTIL || '2026-12-06T23:59:59+09:00';
+// gas/コード.gs の OPEN_UNTIL と同じ値にする（VketReal 2026 Winter 新宿 12/19 18:00）
+const OPEN_UNTIL = process.env.OPEN_UNTIL || '2026-12-19T18:00:00+09:00';
 const ITERATIONS = 310000;
 const password = process.env.PAGE_PASSWORD;
 

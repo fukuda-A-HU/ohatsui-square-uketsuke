@@ -148,29 +148,36 @@ jobs:
           DESC="${DESC:0:100}"
           clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "$DESC"
 
+      # デプロイ直後は一覧のバージョン番号が古いままのことがあるので、最大 6 回、10 秒間隔で取り直す
       - name: Verify new version
         env:
           GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
         run: |
           set -euo pipefail
-          clasp --json list-deployments > "$RUNNER_TEMP/deployments.json"
-          NEW_VERSION="$(node -e '
-            const fs = require("fs");
-            const raw = fs.readFileSync(process.env.RUNNER_TEMP + "/deployments.json", "utf8");
-            const list = JSON.parse(raw.slice(raw.indexOf("[")));
-            const d = list.find((x) => x.deploymentId === process.env.GAS_DEPLOYMENT_ID);
-            if (!d || d.versionNumber === undefined || d.versionNumber === null) process.exit(2);
-            console.log(String(d.versionNumber));
-          ')" || {
-            echo "::error::デプロイ後のバージョンを取得できませんでした"
-            exit 1
-          }
-          if ! [[ "$NEW_VERSION" =~ ^[0-9]+$ ]] || [ "$NEW_VERSION" -le "$PREV_VERSION" ]; then
-            echo "::error::バージョンが進んでいません（v$PREV_VERSION → v$NEW_VERSION）"
-            exit 1
-          fi
-          echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
-          echo "デプロイ後: v$NEW_VERSION"
+          NEW_VERSION=""
+          for i in 1 2 3 4 5 6; do
+            clasp --json list-deployments > "$RUNNER_TEMP/deployments.json"
+            NEW_VERSION="$(node -e '
+              const fs = require("fs");
+              const raw = fs.readFileSync(process.env.RUNNER_TEMP + "/deployments.json", "utf8");
+              const list = JSON.parse(raw.slice(raw.indexOf("[")));
+              const d = list.find((x) => x.deploymentId === process.env.GAS_DEPLOYMENT_ID);
+              if (!d || d.versionNumber === undefined || d.versionNumber === null) process.exit(2);
+              console.log(String(d.versionNumber));
+            ')" || {
+              echo "::error::デプロイ後のバージョンを取得できませんでした"
+              exit 1
+            }
+            if [[ "$NEW_VERSION" =~ ^[0-9]+$ ]] && [ "$NEW_VERSION" -gt "$PREV_VERSION" ]; then
+              echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
+              echo "デプロイ後: v$NEW_VERSION"
+              exit 0
+            fi
+            echo "バージョンの確認 ($i/6): v$NEW_VERSION（v$PREV_VERSION より新しくなるのを待っています）"
+            if [ "$i" -lt 6 ]; then sleep 10; fi
+          done
+          echo "::error::バージョンが進んでいません（v$PREV_VERSION → v$NEW_VERSION）"
+          exit 1
 
       # 反映に少し時間がかかることがあるので最大 5 回、10 秒間隔で確認する
       - name: Smoke test

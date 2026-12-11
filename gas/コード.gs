@@ -176,20 +176,35 @@ function handleSubmit_(data) {
     payment = result.payment;
   }
 
+  // 2.5) ARキャラを選んでいたら、keychain-ar にキーホルダーを登録して NFC の URL をもらう。
+  //      失敗しても注文は成功のまま（記録に残してスタッフが対応する）
+  let nfcUrl = needsBack ? String(data.nfcUrl || '') : '';
+  let ar = null;
+  if (needsBack && data.arPickToken) {
+    ar = linkArKeychain_({
+      pickToken: String(data.arPickToken), receiptNo: receiptNo,
+      imageFront: data.imageFront, imageBack: data.imageBack
+    });
+    if (ar.ok) nfcUrl = ar.viewUrl;
+  }
+
   // 3) スプレッドシートに記録（画像と決済は完了しているので、記録失敗でも成功を返す）
   //    列は見出しの名前で探して書く（印刷アプリが足した「印刷状況」列などとずれないように）
   try {
-    appendLogRow_(getLogSheet_(), {
+    appendLogRow_(getLogSheet_(), Object.assign({
       '日時': new Date(), '受付番号': receiptNo, 'お名前': data.name || '', 'BOOTH注文番号': data.orderId || '',
       'メール': email, '備考': data.note || '',
       '表URL': files.Front.getUrl(), '裏URL': files.Back ? files.Back.getUrl() : '', 'フチ設定': mode,
-      'NFC URL': needsBack ? (data.nfcUrl || '') : '', '商品タイプ': productType,
+      'NFC URL': nfcUrl, '商品タイプ': productType,
       '支払い方法': PAYMENT_LABELS[method], '金額': method === 'booth' ? '' : amount,
       'Square決済ID': payment ? payment.id : '',
       '決済ステータス': payment ? payment.status : (method === 'cash' ? '未収' : ''),
       'Squareレシート': payment ? (payment.receipt_url || '') : '',
       'Xアカウント': xAccount, '受付区分': PHASE_LABELS[phase]
-    });
+    }, ar ? {
+      'ARユーザーID': ar.userId || '', 'ARキャラ': ar.characterName || '',
+      'AR連携': ar.ok ? '登録済み' : ('失敗：' + ar.message)
+    } : {}));
   } catch (logErr) {
     Logger.log('スプレッドシート記録に失敗しました: ' + logErr);
   }
@@ -201,7 +216,8 @@ function handleSubmit_(data) {
       const mail = buildConfirmationMail_({
         name: data.name, receiptNo: receiptNo, productType: productType, mode: mode, method: method,
         amount: amount, orderId: data.orderId, receiptUrl: payment ? (payment.receipt_url || '') : '',
-        nfcUrl: needsBack ? data.nfcUrl : '', note: data.note, phase: phase
+        nfcUrl: nfcUrl, arCharacter: ar && ar.ok ? (ar.characterName || 'キャラ') : '',
+        note: data.note, phase: phase
       });
       MailApp.sendEmail({ to: email, subject: mail.subject, body: mail.body, name: MAIL_FROM_NAME });
       mailSent = true;
@@ -218,8 +234,38 @@ function handleSubmit_(data) {
     paymentMethod: method,
     amount: method === 'booth' ? 0 : amount,
     paymentStatus: payment ? payment.status : '',
+    arLinked: !!(ar && ar.ok),
     receiptUrl: payment ? (payment.receipt_url || '') : ''
   });
+}
+
+/**
+ * keychain-ar（プリントキーホルダーAR）の GAS に、キーホルダーの登録を頼む。
+ * Script Properties の AR_LINK_URL（keychain-ar の /exec）と AR_LINK_SECRET（向こうの LINK_SECRET と同じ値）が要る。
+ * 戻り値：{ ok, userId, characterName, viewUrl, message }
+ */
+function linkArKeychain_(p) {
+  const props = PropertiesService.getScriptProperties();
+  const url = props.getProperty('AR_LINK_URL');
+  const secret = props.getProperty('AR_LINK_SECRET');
+  if (!url || !secret) return { ok: false, message: 'AR連携が未設定です' };
+  try {
+    const res = UrlFetchApp.fetch(url, {
+      method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true,
+      payload: JSON.stringify({
+        action: 'link_keychain', secret: secret, pickToken: p.pickToken, receiptNo: p.receiptNo,
+        imageFront: p.imageFront, imageBack: p.imageBack
+      })
+    });
+    const json = JSON.parse(res.getContentText() || '{}');
+    if (json.status !== 'ok' || !/^https:\/\//.test(String(json.viewUrl || '')) || String(json.viewUrl).length > 130) {
+      return { ok: false, message: String(json.message || ('HTTP ' + res.getResponseCode())).slice(0, 100) };
+    }
+    return { ok: true, userId: json.userId, characterName: json.characterName, viewUrl: json.viewUrl };
+  } catch (err) {
+    Logger.log('AR連携に失敗しました: ' + err);
+    return { ok: false, message: String(err).slice(0, 100) };
+  }
 }
 
 /** Square CreatePayment を呼ぶ。https://developer.squareup.com/reference/square/payments-api/create-payment */
@@ -299,6 +345,7 @@ function buildConfirmationMail_(o) {
     lines.push('お支払い方法：BOOTH（ご注文済み）');
     lines.push('BOOTHの注文番号：' + String(o.orderId || '').trim());
   }
+  if (o.arCharacter) lines.push('ARキャラ：' + o.arCharacter + '（キーホルダーにスマホをかざすとARで出ます）');
   if (o.nfcUrl) lines.push('キーホルダーにかざしたとき開くURL：' + o.nfcUrl);
   if (o.note) lines.push('備考：' + o.note);
   lines.push('');
@@ -570,7 +617,9 @@ function setupProperties() {
     SQUARE_ENV: '',           // 'sandbox' または 'production'
     SQUARE_APP_ID: '',
     SQUARE_LOCATION_ID: '',
-    SQUARE_ACCESS_TOKEN: ''
+    SQUARE_ACCESS_TOKEN: '',
+    AR_LINK_URL: '',          // ARキャラ連携：keychain-ar の GAS /exec（使わないなら空のまま）
+    AR_LINK_SECRET: ''        // keychain-ar の LINK_SECRET と同じ値
   };
   const props = PropertiesService.getScriptProperties();
   Object.keys(values).forEach(k => { if (values[k]) props.setProperty(k, values[k]); }); // 空欄は既存値を残す

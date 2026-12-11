@@ -69,6 +69,10 @@
   .field-note{font-size:12px;color:var(--muted);margin:6px 0 0;}
   .char-counter{font-size:12px;color:var(--muted);text-align:right;margin-top:4px;}
   .char-counter.over{color:var(--accent);}
+  .ar-box{margin-bottom:14px;}
+  .ar-chosen{display:flex;align-items:center;gap:10px;margin-top:8px;}
+  .ar-chosen img{width:48px;height:48px;border-radius:10px;object-fit:cover;background:#eee;}
+  .ar-chosen span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:bold;}
   .note{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;
     font-size:12.5px;color:#9a5b1e;margin-top:10px;}
   #status{display:none;text-align:center;padding:18px;border-radius:12px;font-weight:700;margin-top:8px;}
@@ -206,9 +210,23 @@
   <!-- ===== NFCタグに書き込むURL（キーホルダーのみ） ===== -->
   <div class="card" id="nfcCard">
     <p class="step" id="nfcStepLabel">STEP 4 — キーホルダーにかざしたとき開くURL</p>
-    <label>URL（任意）</label>
-    <input type="url" id="nfcUrl" name="nfc-url" autocomplete="url" placeholder="https://example.com/...">
-    <p class="char-counter" id="nfcUrlCounter">0 / 130</p>
+    <!-- ARキャラ（任意）：AR_API_URL と AR_APP_URL を設定したときだけ出す -->
+    <div class="ar-box" id="arBox" style="display:none;">
+      <label>ARキャラ（任意）</label>
+      <p class="field-note" id="arLead">VRoid Hub のキャラを選ぶと、キーホルダーにスマホをかざしたとき、そのキャラがARで出ます。</p>
+      <button class="ghost" id="arPickBtn" type="button">VRoid Hub でキャラを選ぶ</button>
+      <p class="field-note" id="arWait" style="display:none;">開いた画面でログインしてキャラを選び、「このキャラで注文画面に戻る」を押してください。</p>
+      <div class="ar-chosen" id="arChosen" style="display:none;">
+        <img id="arThumb" alt="">
+        <span id="arName"></span>
+        <button class="ghost" id="arRemove" type="button">外す</button>
+      </div>
+    </div>
+    <div id="nfcUrlBox">
+      <label>URL（任意）</label>
+      <input type="url" id="nfcUrl" name="nfc-url" autocomplete="url" placeholder="https://example.com/...">
+      <p class="char-counter" id="nfcUrlCounter">0 / 130</p>
+    </div>
   </div>
 
   <div class="card" id="formCard">
@@ -300,6 +318,10 @@
    設定：ここに Google Apps Script のウェブアプリURLを貼り付け
    （gas/コード.gs を参照）
    ============================================================ */
+/* ARキャラ（任意）：keychain-ar の GAS ウェブアプリURL と、ページのURL（末尾は /）。
+   どちらかが空のあいだは、ARキャラの欄を出さない */
+const AR_API_URL = "";
+const AR_APP_URL = "";
 const ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbx4s5fam2itqfsK3OVhskT01lB2sMdaDcuQPUI0w2KSa-jCV7V9GyL1tuBhSM_yQcqZJg/exec";
 /* 出力＝仕上がり(キーホルダー挿入)サイズ 54×72mm 縦向き を 300dpi で出力。
    白フチは焼き込まず、フチあり/ふちなしは印刷時にSELPHYで選ぶ（選択内容は送信データに含める）。 */
@@ -354,6 +376,58 @@ function updateNfcUrlCounter(){
   nfcUrlCounter.classList.toggle('over',len>130);
 }
 nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
+
+/* ===== ARキャラ（任意・キーホルダーのみ） =====
+   別のタブで keychain-ar のマイキーホルダーを開き、ログインしてキャラを選んでもらう。
+   このページは同じ token で選び終わったかを確かめる。注文が済んだら GAS がキーホルダーを登録し、
+   NFC に書くURLはキャラが出るページになる */
+const arReady = !!(AR_API_URL && AR_APP_URL);
+let arPickToken = '', arChosen = null, arPollTimer = null, arPollUntil = 0;
+if(arReady) document.getElementById('arBox').style.display='block';
+function arRandomToken(){
+  const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const a=new Uint8Array(24); crypto.getRandomValues(a);
+  return Array.from(a,b=>chars[b%64]).join('');
+}
+async function arPickStatus(){
+  const res=await fetch(AR_API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify({action:'pick_status',token:arPickToken})});
+  return res.json();
+}
+function arRender(){
+  const chosen=!!arChosen;
+  document.getElementById('arChosen').style.display = chosen ? 'flex' : 'none';
+  document.getElementById('arPickBtn').style.display = chosen ? 'none' : 'inline-block';
+  document.getElementById('arWait').style.display = (!chosen && arPollTimer) ? 'block' : 'none';
+  document.getElementById('nfcUrlBox').style.display = chosen ? 'none' : 'block';
+  if(chosen){
+    document.getElementById('arName').textContent = arChosen.characterName || 'キャラ';
+    const img=document.getElementById('arThumb');
+    if(arChosen.characterThumb) img.src=arChosen.characterThumb; else img.removeAttribute('src');
+  }
+}
+function arStopPoll(){ if(arPollTimer){ clearInterval(arPollTimer); arPollTimer=null; } }
+async function arPollOnce(){
+  if(!arPickToken || arChosen) return;
+  if(Date.now()>arPollUntil){ arStopPoll(); arRender(); return; }
+  try{
+    const r=await arPickStatus();
+    if(r.status==='ok' && r.done){ arChosen=r; arStopPoll(); arRender(); }
+  }catch(e){ /* 通信の失敗は次の回で取り直す */ }
+}
+document.getElementById('arPickBtn').addEventListener('click',()=>{
+  arPickToken=arRandomToken();
+  const w=window.open(AR_APP_URL+'my.html?pick='+encodeURIComponent(arPickToken),'_blank');
+  if(!w){ alert('新しいタブを開けませんでした。ブラウザのポップアップの設定を確かめてください'); return; }
+  arStopPoll();
+  arPollUntil=Date.now()+30*60*1000;
+  arPollTimer=setInterval(arPollOnce,3000);
+  arRender();
+});
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') arPollOnce(); });
+document.getElementById('arRemove').addEventListener('click',()=>{
+  arStopPoll(); arChosen=null; arPickToken=''; arRender();
+});
 updateNfcUrlCounter();
 
 const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>枠の中の画像がそのまま印刷されます。</b>「フチあり」を選ぶと周囲に白フチが付きます。下の<b>完成見本</b>で仕上がりを確認してください。大事な部分は端に寄せすぎないのがおすすめです。特にフチなしは端の数mmが製造誤差で切れることがあるので、大切な要素は中央寄りに置いてください。';
@@ -794,6 +868,7 @@ function showDone(res){
     html+='BOOTHのご注文と照合して製作します。';
   }
   html+='</div>';
+  if(res.arLinked) html+='<p class="field-note" style="margin-top:10px;">キーホルダーにスマホをかざすと、選んだキャラがARで出ます。</p>';
   if(res.mailSent) html+='<p class="field-note" style="margin-top:10px;">ご入力のメールアドレスに、<br>受付番号とご注文の内容をお送りしました。</p>';
   statusBox.innerHTML=html;
   submitBtn.textContent='送信済み';
@@ -823,7 +898,16 @@ submitBtn.addEventListener('click',async()=>{
   if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
   if(isPreorder && paymentMethod!=='card'){alert('事前受付はクレジットカード払いのみです');return;}
   if(isPreorder && !email && !xAccount){alert('事前受付では、メールアドレスかXアカウントのどちらかを入力してください');return;}
-  const nfcUrlValue=isKeychain() ? nfcUrlInput.value.trim() : '';
+  const useAr=isKeychain() && !!arChosen;
+  if(useAr){
+    // キャラ選びの有効時間（30分）が切れていないか確かめる
+    try{
+      const r=await arPickStatus();
+      if(!(r.status==='ok' && r.done)){ arChosen=null; arPickToken=''; arRender();
+        alert('ARキャラの選択の有効時間が過ぎました。もう一度キャラを選ぶか、「外す」でARなしにしてください'); return; }
+    }catch(e){ alert('ARキャラの確認ができませんでした。通信状態を確かめてもう一度お試しください'); return; }
+  }
+  const nfcUrlValue=(isKeychain() && !useAr) ? nfcUrlInput.value.trim() : '';
   if(nfcUrlValue){
     let nfcUrlObj;
     try{ nfcUrlObj=new URL(nfcUrlValue); }catch(e){ alert('URLは http:// または https:// で始めてください'); return; }
@@ -842,6 +926,7 @@ submitBtn.addEventListener('click',async()=>{
     name, orderId, email, xAccount,
     note: document.getElementById('note').value.trim(),
     nfcUrl: nfcUrlValue,
+    arPickToken: useAr ? arPickToken : '',
     submittedAt: new Date().toISOString()
   };
   if(isKeychain()){ payload.imageBack = back.renderOutput(); }

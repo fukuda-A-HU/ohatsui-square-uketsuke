@@ -58,6 +58,16 @@ Xアカウントは `@ユーザー名` にそろえて記録します（`akun`�
 
 現金払いは「未収」と記録されるので、会場で受付番号と照らし合わせて受け取ってください。
 
+## ARキャラとの連携（任意）
+
+キーホルダーの注文で「ARキャラ（任意）」を選ぶと、注文が済んだあとにこの GAS が [keychain-ar](https://github.com/fukuda-A-HU/keychain-ar)（非公開）の GAS にキーホルダーを登録し、その返事の URL（`…/keychain-ar/?u=ユーザーID`）を「NFC URL」に記録します。登録に失敗しても注文は成功のままで、「AR連携」列に理由が残ります。
+
+1. keychain-ar 側の GAS をデプロイし、その Script Properties に `LINK_SECRET`（長い乱数）を入れる
+2. この GAS の Script Properties に `AR_LINK_URL`（keychain-ar の `/exec`）と `AR_LINK_SECRET`（`LINK_SECRET` と同じ値）を入れる
+3. `index.html` 冒頭の `AR_API_URL`（keychain-ar の `/exec`）と `AR_APP_URL`（keychain-ar のページ、末尾 `/`）を入れる。どちらかが空のあいだは、フォームに ARキャラ欄は出ない
+
+ARキャラを選んだ注文だけ、スプレッドシートに「ARユーザーID」「ARキャラ」「AR連携」列が足されます。
+
 ## 印刷アプリとの連携（管理 API）
 
 [photo-layout-web-print](https://github.com/fukuda-A-HU/photo-layout-web-print) の Android アプリ `qx20_print_app` が、受付一覧と画像を取り、SELPHY QX20 で印刷したら記録用スプレッドシートの「印刷状況」列に書き戻します。

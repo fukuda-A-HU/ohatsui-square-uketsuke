@@ -45,7 +45,7 @@ Script Properties の `SQUARE_ENV` を `production` にし、`SQUARE_ACCESS_TOKE
 - `OPEN_FROM` / `OPEN_UNTIL` … 受付期間（期間外は送信も決済も拒否）
 - `PREORDER_UNTIL` … この時刻までは事前受付（カード払いのみ、メールアドレスか X アカウントのどちらかが必須）
 - `PICKUP_NOTE` … 事前受付の受付完了メールに書く、受け取り方
-- `EVENT_NAME` … いまのイベント名（例 `新宿`）。記録は全イベントで1つのスプレッドシート「画像受付_Square決済ログ」（ID は Script Properties の `LOG_SHEET_ID`。無ければ同じ名前のシートを探す）にまとめ、「イベント」列にこの名前を入れる。印刷アプリの一覧（`admin_list`）には、このイベントの行と、イベントが空の行だけを出す。画像も1つのフォルダ「画像受付_Square決済」に保存する（以前のイベント別フォルダ `LEGACY_EVENT_SUFFIXES` の画像も印刷アプリから読める）
+- `EVENT_NAME` … いまのイベント名（例 `新宿`）。記録は全イベントで1つのスプレッドシート「画像受付_Square決済ログ」（ID は Script Properties の `LOG_SHEET_ID`。無ければ同じ名前のシートを探す）にまとめ、「イベント」列にこの名前を入れる。印刷アプリの一覧（`admin_list`）はイベントで絞り込まず全件を返す（各行の `event` でどのイベントか分かる）。画像も1つのフォルダ「画像受付_Square決済」に保存する（以前のイベント別フォルダ `LEGACY_EVENT_SUFFIXES` の画像も印刷アプリから読める）
 - `PRICES` … 商品ごとの金額（円）。キーホルダー 1000 / 缶バッジ 500 / ステッカー 200。ステッカーはキーホルダーの表面と同じ 54×72mm の画像1枚で、フチあり・なしを選べる（裏面・NFC URL はなし）
 - `FOLDER_ID` / `SHEET_ID` … 空なら自動作成
 

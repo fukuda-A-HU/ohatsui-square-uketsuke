@@ -663,7 +663,8 @@ function adminPayment_(row, receiptNo, paid) {
     if (!squareId) {
       const amount = Number(get('金額'));
       if (!(amount > 0)) return { status: 'error', message: '金額が読めません' };
-      const result = createSquareCashPayment_(receiptNo, amount);
+      const event = cell('イベント') ? String(get('イベント') || '') : '';
+      const result = createSquareCashPayment_(receiptNo, amount, event);
       if (!result.ok) return { status: 'error', message: 'Square に記録できませんでした: ' + result.message };
       sheet.getRange(row, cell('Square決済ID')).setValue(result.payment.id);
       if (cell('Squareレシート')) sheet.getRange(row, cell('Squareレシート')).setValue(result.payment.receipt_url || '');
@@ -680,7 +681,7 @@ function adminPayment_(row, receiptNo, paid) {
  * 会場で受け取った現金を Square に記録する（CreatePayment の source_id: CASH）。
  * https://developer.squareup.com/docs/payments-api/take-payments/cash-payments
  */
-function createSquareCashPayment_(receiptNo, amount) {
+function createSquareCashPayment_(receiptNo, amount, event) {
   const props = PropertiesService.getScriptProperties();
   const token = props.getProperty('SQUARE_ACCESS_TOKEN');
   const locationId = squareIds_().locationId;
@@ -695,7 +696,7 @@ function createSquareCashPayment_(receiptNo, amount) {
     location_id: locationId,
     autocomplete: true,
     reference_id: receiptNo,
-    note: ('会場払い（現金） 受付番号 ' + receiptNo + (EVENT_NAME ? ' / ' + EVENT_NAME : '')).slice(0, 500)
+    note: ('会場払い（現金） 受付番号 ' + receiptNo + (event ? ' / ' + event : '')).slice(0, 500)
   };
   const res = UrlFetchApp.fetch(squareBaseUrl_() + '/v2/payments', {
     method: 'post',

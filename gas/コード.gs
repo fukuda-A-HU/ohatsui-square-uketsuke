@@ -24,8 +24,9 @@
 
 // ▼▼▼ 設定 ▼▼▼
 const FOLDER_ID   = '';                       // 保存先フォルダID。空なら FOLDER_NAME を自動作成
-const FOLDER_NAME = '画像受付_Square決済';      // FOLDER_ID が空のときに使う保存先フォルダ名（EVENT_KEY があれば末尾に付く）
-const SHEET_ID    = '';                       // 記録用スプレッドシートID。空なら自動作成して以降使い回す
+const FOLDER_NAME = '画像受付_Square決済';      // FOLDER_ID が空のときに使う保存先フォルダ名
+const SHEET_ID    = '';                       // 記録用スプレッドシートID。空なら LOG_SHEET_NAME のシートを探して使い回す（無ければ作成）
+const LOG_SHEET_NAME = '画像受付_Square決済ログ';
 
 // 受付期間（日本時間）。この期間外の送信・決済はすべて拒否する
 // VketReal 2026 Winter（新宿住友ビル 三角広場）12/19（土）出展用。開場 10:00、ブースエリアは 18:00 まで
@@ -36,8 +37,11 @@ const OPEN_UNTIL     = new Date('2026-12-19T18:00:00+09:00');
 // 受付完了メールに書く、事前受付分の受け取り方
 const PICKUP_NOTE = '12月19日（土）VketReal 2026 Winter（新宿住友ビル 三角広場）のブースで、受付番号をお伝えください。';
 
-// 記録先をイベントごとに分ける。Drive フォルダ名とスプレッドシート名の末尾に付く（空なら福岡のときと同じ記録先）
-const EVENT_KEY = '新宿';
+// いまのイベント名。記録は全イベントで1つのスプレッドシートにまとめ、「イベント」列にこの名前を入れる。
+// 印刷アプリ（管理 API）の一覧には、このイベントの行だけを出す
+const EVENT_NAME = '新宿';
+// 以前はイベントごとに別のフォルダ（FOLDER_NAME + '_新宿'）に画像を保存していた。その画像も印刷アプリから読めるようにする
+const LEGACY_EVENT_SUFFIXES = ['_新宿'];
 
 // 価格（円・税込）。カード決済の金額はここで決まる
 const PRICES = {
@@ -192,7 +196,7 @@ function handleSubmit_(data) {
   //    列は見出しの名前で探して書く（印刷アプリが足した「印刷状況」列などとずれないように）
   try {
     appendLogRow_(getLogSheet_(), Object.assign({
-      '日時': new Date(), '受付番号': receiptNo, 'お名前': data.name || '', 'BOOTH注文番号': data.orderId || '',
+      'イベント': EVENT_NAME, '日時': new Date(), '受付番号': receiptNo, 'お名前': data.name || '', 'BOOTH注文番号': data.orderId || '',
       'メール': email, '備考': data.note || '',
       '表URL': files.Front.getUrl(), '裏URL': files.Back ? files.Back.getUrl() : '', 'フチ設定': mode,
       'NFC URL': nfcUrl, '商品タイプ': productType,
@@ -440,37 +444,50 @@ function currentPhase_() {
   return new Date() < PREORDER_UNTIL ? 'preorder' : 'venue';
 }
 
-function eventSuffix_() {
-  return EVENT_KEY ? '_' + EVENT_KEY : '';
-}
-
-/** FOLDER_ID があればそれを、無ければ FOLDER_NAME（＋EVENT_KEY）のフォルダを取得（無ければ作成）。 */
+/** FOLDER_ID があればそれを、無ければ FOLDER_NAME のフォルダを取得（無ければ作成）。 */
 function getUploadFolder_() {
   if (FOLDER_ID) return DriveApp.getFolderById(FOLDER_ID);
-  const name = FOLDER_NAME + eventSuffix_();
-  const it = DriveApp.getFoldersByName(name);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+  const it = DriveApp.getFoldersByName(FOLDER_NAME);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
 }
 
-const LOG_HEADER = ['日時', '受付番号', 'お名前', 'BOOTH注文番号', 'メール', '備考', '表URL', '裏URL', 'フチ設定',
+/** 印刷アプリが画像を読んでよいフォルダの ID（いまの保存先＋以前のイベント別フォルダ） */
+function readableFolderIds_() {
+  const ids = [getUploadFolder_().getId()];
+  if (!FOLDER_ID) {
+    LEGACY_EVENT_SUFFIXES.forEach(function (suffix) {
+      const it = DriveApp.getFoldersByName(FOLDER_NAME + suffix);
+      while (it.hasNext()) ids.push(it.next().getId());
+    });
+  }
+  return ids;
+}
+
+const LOG_HEADER = ['イベント', '日時', '受付番号', 'お名前', 'BOOTH注文番号', 'メール', '備考', '表URL', '裏URL', 'フチ設定',
   'NFC URL', '商品タイプ', '支払い方法', '金額', 'Square決済ID', '決済ステータス', 'Squareレシート',
   'Xアカウント', '受付区分'];
 
 /**
- * 記録用スプレッドシートの先頭シート。
- * SHEET_ID → Script Properties の LOG_SHEET_ID（EVENT_KEY があれば LOG_SHEET_ID_新宿 など）→ 新規作成 の順で探す
+ * 記録用スプレッドシート（全イベント共通）の先頭シート。
+ * SHEET_ID → Script Properties の LOG_SHEET_ID → 同じ名前のスプレッドシート → 新規作成 の順で探す
  */
 function getLogSheet_() {
   if (SHEET_ID) return SpreadsheetApp.openById(SHEET_ID).getSheets()[0];
   const props = PropertiesService.getScriptProperties();
-  const propKey = 'LOG_SHEET_ID' + eventSuffix_();
-  const savedId = props.getProperty(propKey);
+  const savedId = props.getProperty('LOG_SHEET_ID');
   if (savedId) return SpreadsheetApp.openById(savedId).getSheets()[0];
-  const ss = SpreadsheetApp.create('画像受付_Square決済ログ' + eventSuffix_());
-  const sheet = ss.getSheets()[0];
-  sheet.appendRow(LOG_HEADER);
-  props.setProperty(propKey, ss.getId());
-  return sheet;
+  let ss;
+  const it = DriveApp.getFilesByName(LOG_SHEET_NAME);
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.getMimeType() === MimeType.GOOGLE_SHEETS && !f.isTrashed()) { ss = SpreadsheetApp.openById(f.getId()); break; }
+  }
+  if (!ss) {
+    ss = SpreadsheetApp.create(LOG_SHEET_NAME);
+    ss.getSheets()[0].appendRow(LOG_HEADER);
+  }
+  props.setProperty('LOG_SHEET_ID', ss.getId());
+  return ss.getSheets()[0];
 }
 
 /** 見出しの名前で列を探して1行足す。見出しに無い列は右端に足す */
@@ -534,11 +551,15 @@ function adminList_() {
   const values = sheet.getRange(1, 1, lastRow, sheet.getLastColumn()).getValues();
   const header = values[0];
   const col = (name) => header.indexOf(name);
+  const eventCol = col('イベント');
   const orders = [];
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
     const receiptNo = String(r[col('受付番号')] || '');
     if (!receiptNo) continue;
+    // 別のイベントの行は出さない（イベントが空の行は、取りこぼさないよう出す）
+    const event = eventCol >= 0 ? String(r[eventCol] || '') : '';
+    if (event && event !== EVENT_NAME) continue;
     const at = r[col('日時')];
     orders.push({
       row: i + 1,
@@ -555,7 +576,8 @@ function adminList_() {
       printStatus: String(r[statusCol - 1] || ''),
       // 新宿から足した項目（古い記録には無いので空）
       xAccount: col('Xアカウント') >= 0 ? String(r[col('Xアカウント')] || '') : '',
-      phase: col('受付区分') >= 0 ? String(r[col('受付区分')] || '') : ''
+      phase: col('受付区分') >= 0 ? String(r[col('受付区分')] || '') : '',
+      event: event
     });
   }
   return { status: 'ok', orders: orders };
@@ -565,11 +587,11 @@ function adminList_() {
 function adminImage_(fileId) {
   if (!/^[\w-]{20,}$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
   const file = DriveApp.getFileById(fileId);
-  const folderId = getUploadFolder_().getId();
+  const folderIds = readableFolderIds_();
   let inFolder = false;
   const parents = file.getParents();
   while (parents.hasNext()) {
-    if (parents.next().getId() === folderId) { inFolder = true; break; }
+    if (folderIds.indexOf(parents.next().getId()) >= 0) { inFolder = true; break; }
   }
   if (!inFolder) return { status: 'error', message: '受付フォルダの画像ではありません' };
   const blob = file.getBlob();

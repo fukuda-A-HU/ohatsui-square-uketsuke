@@ -37,8 +37,7 @@ const OPEN_UNTIL     = new Date('2026-12-19T18:00:00+09:00');
 // 受付完了メールに書く、事前受付分の受け取り方
 const PICKUP_NOTE = '12月19日（土）VketReal 2026 Winter（新宿住友ビル 三角広場）のブースで、受付番号をお伝えください。';
 
-// いまのイベント名。記録は全イベントで1つのスプレッドシートにまとめ、「イベント」列にこの名前を入れる。
-// 印刷アプリ（管理 API）の一覧には、このイベントの行だけを出す
+// いまのイベント名。記録は全イベントで1つのスプレッドシートにまとめ、「イベント」列にこの名前を入れる
 const EVENT_NAME = '新宿';
 // 以前はイベントごとに別のフォルダ（FOLDER_NAME + '_新宿'）に画像を保存していた。その画像も印刷アプリから読めるようにする
 const LEGACY_EVENT_SUFFIXES = ['_新宿'];
@@ -557,9 +556,8 @@ function adminList_() {
     const r = values[i];
     const receiptNo = String(r[col('受付番号')] || '');
     if (!receiptNo) continue;
-    // 別のイベントの行は出さない（イベントが空の行は、取りこぼさないよう出す）
+    // イベントでは絞り込まない（印刷アプリが全件を新着順に出す）。どのイベントの注文かは event で返す
     const event = eventCol >= 0 ? String(r[eventCol] || '') : '';
-    if (event && event !== EVENT_NAME) continue;
     const at = r[col('日時')];
     orders.push({
       row: i + 1,

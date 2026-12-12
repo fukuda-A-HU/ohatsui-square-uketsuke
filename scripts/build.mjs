@@ -4,7 +4,7 @@
 //
 // 使い方: PAGE_PASSWORD=xxxx node scripts/build.mjs
 //   OPEN_UNTIL（ISO8601）を環境変数で渡すと期限を上書きできる。
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, copyFileSync } from 'node:fs';
 import { webcrypto as crypto } from 'node:crypto';
 
 // gas/コード.gs の OPEN_UNTIL と同じ値にする（VketReal 2026 Winter 新宿 12/19 18:00）
@@ -15,6 +15,7 @@ const password = process.env.PAGE_PASSWORD;
 rmSync('site', { recursive: true, force: true });
 mkdirSync('site');
 writeFileSync('site/.nojekyll', '');
+copyFileSync('CNAME', 'site/CNAME'); // カスタムドメイン print-form.a-kun-xr.com
 
 const closedHtml = readFileSync('closed.html', 'utf8');
 if (Date.now() > Date.parse(OPEN_UNTIL)) {

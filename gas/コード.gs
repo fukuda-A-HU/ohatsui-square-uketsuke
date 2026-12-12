@@ -523,6 +523,7 @@ function handleAdmin_(data) {
   if (data.action === 'admin_list') return jsonOut(adminList_());
   if (data.action === 'admin_image') return jsonOut(adminImage_(String(data.fileId || '')));
   if (data.action === 'admin_mark') return jsonOut(adminMark_(Number(data.row), String(data.receiptNo || ''), String(data.text || '')));
+  if (data.action === 'admin_refund') return jsonOut(adminRefund_(Number(data.row), String(data.receiptNo || '')));
   if (data.action === 'admin_payment') return jsonOut(adminPayment_(Number(data.row), String(data.receiptNo || ''), data.paid === true));
   return jsonOut({ status: 'error', message: '不明な操作です' });
 }
@@ -569,6 +570,7 @@ function adminList_() {
       productType: String(r[col('商品タイプ')] || ''),
       mode: String(r[col('フチ設定')] || ''),
       payment: String(r[col('支払い方法')] || ''),
+      amount: col('金額') >= 0 ? (Number(r[col('金額')]) || 0) : 0,
       paymentStatus: String(r[col('決済ステータス')] || ''),
       frontId: driveFileId_(r[col('表URL')]),
       backId: driveFileId_(r[col('裏URL')]),
@@ -634,11 +636,11 @@ function adminMark_(row, receiptNo, text) {
 /**
  * 会場払い（現金）の受け取りを Square に記録する（シートには書かない。支払い状況は Square だけで持つ）。
  * 冪等キーを受付番号から作るので、二度押しても Square の支払いは 1 件。
- * 取り消しは Square のダッシュボードで返金する（返金すると一覧で未収に戻る）。
+ * 取り消しは返金（admin_refund または Square のダッシュボード）。返金すると一覧で未収に戻る。
  * 現金以外の注文、行と受付番号が合わないとき、すでに Square に支払いがあるときは記録しない。
  */
 function adminPayment_(row, receiptNo, paid) {
-  if (!paid) return { status: 'error', message: '取り消しは Square のダッシュボードで返金してください（返金すると未収に戻ります）' };
+  if (!paid) return { status: 'error', message: '取り消すときは返金してください（返金すると未収に戻ります）' };
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -658,13 +660,65 @@ function adminPayment_(row, receiptNo, paid) {
     const since = at instanceof Date ? new Date(at.getTime() - 24 * 3600 * 1000) : null;
     const known = squarePaidByReference_(since);
     if (!known.ok) return { status: 'error', message: 'Square の決済を確認できません: ' + known.message };
-    if (known.paid[receiptNo]) return { status: 'ok', row: row, paid: true, paymentId: known.paid[receiptNo], already: true };
+    if (known.paid[receiptNo]) return { status: 'ok', row: row, paid: true, paymentId: known.paid[receiptNo].id, already: true };
     const amount = Number(get('金額'));
     if (!(amount > 0)) return { status: 'error', message: '金額が読めません' };
     const event = cell('イベント') ? String(get('イベント') || '') : '';
-    const result = createSquareCashPayment_(receiptNo, amount, event);
+    const result = createSquareCashPayment_(receiptNo, amount, event, known.refunded[receiptNo] || 0);
     if (!result.ok) return { status: 'error', message: 'Square に記録できませんでした: ' + result.message };
     return { status: 'ok', row: row, paid: true, paymentId: result.payment.id };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 注文の Square の支払いを返金する（カード・現金とも。残りの全額）。
+ * 冪等キーを支払いIDから作るので、二度押しても返金は 1 回。
+ * 支払いが無い（未収・返金済み）ときや、行と受付番号が合わないときは何もしない。
+ */
+function adminRefund_(row, receiptNo) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getLogSheet_();
+    if (!(row >= 2 && row <= sheet.getLastRow())) return { status: 'error', message: '行番号が範囲外です' };
+    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const cell = (name) => header.indexOf(name) + 1;
+    const get = (name) => sheet.getRange(row, cell(name)).getValue();
+    if (!cell('受付番号') || String(get('受付番号') || '') !== receiptNo) {
+      return { status: 'error', message: '受付番号が一致しません（行が変わった可能性があります）' };
+    }
+    const at = cell('日時') ? get('日時') : null;
+    const since = at instanceof Date ? new Date(at.getTime() - 24 * 3600 * 1000) : null;
+    const known = squarePaidByReference_(since);
+    if (!known.ok) return { status: 'error', message: 'Square の決済を確認できません: ' + known.message };
+    const p = known.paid[receiptNo];
+    if (!p || !(p.remaining > 0)) return { status: 'error', message: 'Square に返金できる支払いがありません' };
+
+    const token = PropertiesService.getScriptProperties().getProperty('SQUARE_ACCESS_TOKEN');
+    const res = UrlFetchApp.fetch(squareBaseUrl_() + '/v2/refunds', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'Authorization': 'Bearer ' + token, 'Square-Version': SQUARE_API_VERSION },
+      payload: JSON.stringify({
+        idempotency_key: ('refund-' + p.id).slice(0, 45),
+        payment_id: p.id,
+        amount_money: { amount: p.remaining, currency: 'JPY' },
+        reason: ('印刷アプリから返金 受付番号 ' + receiptNo).slice(0, 192)
+      }),
+      muteHttpExceptions: true
+    });
+    const json = JSON.parse(res.getContentText() || '{}');
+    if (res.getResponseCode() >= 300 || !json.refund) {
+      const errs = (json.errors || []).map(er => er.detail || er.code).join(' / ');
+      Logger.log('Square refund error ' + res.getResponseCode() + ': ' + res.getContentText());
+      return { status: 'error', message: '返金できませんでした: ' + (errs || ('HTTP ' + res.getResponseCode())) };
+    }
+    if (json.refund.status === 'FAILED' || json.refund.status === 'REJECTED') {
+      return { status: 'error', message: '返金できませんでした（' + json.refund.status + '）' };
+    }
+    return { status: 'ok', row: row, refundId: json.refund.id, refundStatus: json.refund.status, amount: p.remaining };
   } finally {
     lock.releaseLock();
   }
@@ -674,7 +728,7 @@ function adminPayment_(row, receiptNo, paid) {
  * Square の支払いを受付番号（reference_id）で引けるようにする。
  * ListPayments は reference_id で絞り込めないので、since 以降の支払いを取って照合する。
  * 完了していて全額返金されていない支払いだけを「支払い済み」とする。
- * 戻り値: { ok: true, paid: { 受付番号: 支払いID } } / { ok: false, message }
+ * 戻り値: { ok: true, paid: { 受付番号: { id, remaining } }, refunded: { 受付番号: 全額返金済みの件数 } } / { ok: false, message }
  */
 function squarePaidByReference_(since) {
   const props = PropertiesService.getScriptProperties();
@@ -682,6 +736,7 @@ function squarePaidByReference_(since) {
   const locationId = squareIds_().locationId;
   if (!token || !locationId) return { ok: false, message: '決済の設定が未完了です' };
   const paid = {};
+  const refundedCount = {};
   let cursor = '';
   for (let page = 0; page < 50; page++) {
     const q = ['location_id=' + encodeURIComponent(locationId), 'limit=100', 'sort_order=ASC'];
@@ -703,11 +758,11 @@ function squarePaidByReference_(since) {
       if (!ref || p.status !== 'COMPLETED') return;
       const total = Number((p.total_money || p.amount_money || {}).amount || 0);
       const refunded = Number((p.refunded_money || {}).amount || 0);
-      if (refunded >= total && total > 0) return;
-      paid[ref] = p.id;
+      if (refunded >= total && total > 0) { refundedCount[ref] = (refundedCount[ref] || 0) + 1; return; }
+      paid[ref] = { id: p.id, remaining: total - refunded };
     });
     cursor = json.cursor || '';
-    if (!cursor) return { ok: true, paid: paid };
+    if (!cursor) return { ok: true, paid: paid, refunded: refundedCount };
   }
   return { ok: false, message: '支払いが多すぎて照合しきれません' };
 }
@@ -716,15 +771,15 @@ function squarePaidByReference_(since) {
  * 会場で受け取った現金を Square に記録する（CreatePayment の source_id: CASH）。
  * https://developer.squareup.com/docs/payments-api/take-payments/cash-payments
  */
-function createSquareCashPayment_(receiptNo, amount, event) {
+function createSquareCashPayment_(receiptNo, amount, event, refundedBefore) {
   const props = PropertiesService.getScriptProperties();
   const token = props.getProperty('SQUARE_ACCESS_TOKEN');
   const locationId = squareIds_().locationId;
   if (!token || !locationId) return { ok: false, message: '決済の設定が未完了です' };
   const money = { amount: amount, currency: 'JPY' };
   const body = {
-    // 同じ受付番号なら同じキー。二度押し・再送でも二重に記録しない
-    idempotency_key: ('cash-' + receiptNo).slice(0, 45),
+    // 同じ受付番号なら同じキー。二度押し・再送でも二重に記録しない。返金した後に受け取り直すときは別のキーにする
+    idempotency_key: ('cash-' + receiptNo + (refundedBefore ? '-' + refundedBefore : '')).slice(0, 45),
     source_id: 'CASH',
     amount_money: money,
     cash_details: { buyer_supplied_money: money, change_back_money: { amount: 0, currency: 'JPY' } },

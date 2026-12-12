@@ -83,7 +83,8 @@ ARキャラを選んだ注文だけ、スプレッドシートに「ARユーザ�
 | `admin_list` | — | 受付一覧（行番号、受付番号、お名前、備考、商品タイプ、フチ設定、支払い、表・裏の Drive ファイル ID、印刷状況、`xAccount`、`phase`＝受付区分）。メールアドレスと決済 ID は返さない。`xAccount` と `phase` は新宿から足した項目で、古い記録では空。各行の `paid`（支払い済みか）は Square の支払いを受付番号（`reference_id`）で照合して決める（完了して全額返金されていないもの。BOOTH は常に `true`）。Square を確認できないときは `paid: null`、`squareOk: false`、`squareError` に理由。シートの「決済ステータス」は使わない |
 | `admin_image` | `fileId` | 画像の base64。受付フォルダの中のファイルだけ |
 | `admin_mark` | `row`, `receiptNo`, `text` | 「印刷状況」列に書き込む。受付番号が行と一致しないときは書かない |
-| `admin_payment` | `row`, `receiptNo`, `paid: true` | 会場払い（現金）の受け取りを Square に記録する（`source_id: CASH`、`reference_id` は受付番号、冪等キーは受付番号から作るので二重記録しない）。シートには書かない。すでに Square に支払いがあれば記録しない。取り消しは Square のダッシュボードで返金する |
+| `admin_payment` | `row`, `receiptNo`, `paid: true` | 会場払い（現金）の受け取りを Square に記録する（`source_id: CASH`、`reference_id` は受付番号、冪等キーは受付番号から作るので二重記録しない）。シートには書かない。すでに Square に支払いがあれば記録しない。取り消しは `admin_refund`（または Square のダッシュボードで返金）|
+| `admin_refund` | `row`, `receiptNo` | 注文の Square の支払い（カード・現金）を、残りの全額で返金する（RefundPayment。冪等キーは支払い ID から作るので二重に返金しない）。返金すると一覧で未収になる。返金した現金の注文は「現金を受け取った」で記録し直せる |
 
 どれも `{"action": "...", "adminPassword": "..."}` を POST します。「印刷状況」列は、初めて使ったときに見出しを足します。
 

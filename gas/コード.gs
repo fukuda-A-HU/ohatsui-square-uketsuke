@@ -523,6 +523,7 @@ function handleAdmin_(data) {
   if (data.action === 'admin_list') return jsonOut(adminList_());
   if (data.action === 'admin_image') return jsonOut(adminImage_(String(data.fileId || '')));
   if (data.action === 'admin_mark') return jsonOut(adminMark_(Number(data.row), String(data.receiptNo || ''), String(data.text || '')));
+  if (data.action === 'admin_payment') return jsonOut(adminPayment_(Number(data.row), String(data.receiptNo || ''), data.paid === true));
   return jsonOut({ status: 'error', message: '不明な操作です' });
 }
 
@@ -617,6 +618,33 @@ function adminMark_(row, receiptNo, text) {
     const value = text.slice(0, 200) || ('印刷済み ' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'));
     sheet.getRange(row, statusCol).setValue(value);
     return { status: 'ok', row: row, printStatus: value };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 会場払い（現金）の注文の「決済ステータス」を切り替える。
+ * paid=true で「受取済み 日時」、false で「未収」に戻す。現金以外の注文と、行と受付番号が合わないときは書かない
+ */
+function adminPayment_(row, receiptNo, paid) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getLogSheet_();
+    if (!(row >= 2 && row <= sheet.getLastRow())) return { status: 'error', message: '行番号が範囲外です' };
+    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const cell = (name) => header.indexOf(name) + 1;
+    if (!cell('受付番号') || !cell('支払い方法') || !cell('決済ステータス')) {
+      return { status: 'error', message: 'シートに必要な列がありません' };
+    }
+    const actual = String(sheet.getRange(row, cell('受付番号')).getValue() || '');
+    if (actual !== receiptNo) return { status: 'error', message: '受付番号が一致しません（行が変わった可能性があります）' };
+    const method = String(sheet.getRange(row, cell('支払い方法')).getValue() || '');
+    if (method !== PAYMENT_LABELS.cash) return { status: 'error', message: '会場払い（現金）の注文ではありません' };
+    const value = paid ? '受取済み ' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm') : '未収';
+    sheet.getRange(row, cell('決済ステータス')).setValue(value);
+    return { status: 'ok', row: row, paymentStatus: value };
   } finally {
     lock.releaseLock();
   }

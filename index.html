@@ -592,7 +592,45 @@ function createEditor(prefix){
     const bleedX=stageW*BLEED_MM/PRINT_W_MM;
     const bleedY=stageH*BLEED_MM/PRINT_H_MM;
     octx.drawImage(img, stageX-bleedX, stageY-bleedY, stageW+bleedX*2, stageH+bleedY*2, 0, 0, OUT_W_BLEED, OUT_H_BLEED);
+    extendIntoBleed(octx, stageX-bleedX, stageY-bleedY,
+      OUT_W_BLEED/(stageW+bleedX*2), OUT_H_BLEED/(stageH+bleedY*2));
     return out.toDataURL('image/png');
+  }
+
+  /* 塗り足しを写真で埋める。
+     枠いっぱいに写真を置くと、塗り足し(枠の外側3mm)まで写真が届かず白のまま書き出されていた
+     （例：縦3:4の写真を拡大なしで置くと四辺とも白、縦長のスマホ写真なら左右が白）。
+     フチなし印刷のはみだしでこの白が見えないよう、写真の端が塗り足しの中にある辺だけ、
+     写真の端の色をそのまま外へ伸ばす。写真が枠の内側で終わっている辺（わざと白を残した辺）は白のまま。 */
+  function extendIntoBleed(octx, srcX, srcY, kx, ky){
+    const W=OUT_W_BLEED, H=OUT_H_BLEED;
+    const bx=(OUT_W_BLEED-OUT_W)/2, by=(OUT_H_BLEED-OUT_H)/2;   // 塗り足しの画素数
+    // 写真の端の位置（出力の画素）
+    const left=(0-srcX)*kx, right=(img.width-srcX)*kx;
+    const top=(0-srcY)*ky,  bottom=(img.height-srcY)*ky;
+    const E=2;   // 端の数画素は拡大縮小で白と混ざるので、少し内側の画素を使う
+    const yTop=Math.max(0,top), yBot=Math.min(H,bottom);
+    // 横方向：写真がある高さの範囲だけ、端の1列を外へ伸ばす
+    if(yBot>yTop){
+      const y0=Math.floor(yTop), h=Math.ceil(yBot)-y0;
+      if(left>0 && left<=bx+0.5){
+        const x=Math.ceil(left)+E;            // 写真の端から少し内側の列
+        octx.drawImage(octx.canvas, x, y0, 1, h, 0, y0, x, h);
+      }
+      if(right<W && right>=W-bx-0.5){
+        const x=Math.floor(right)-1-E;
+        octx.drawImage(octx.canvas, x, y0, 1, h, x+1, y0, W-x-1, h);
+      }
+    }
+    // 縦方向：横に伸ばしたあとの行を使うので、角も埋まる
+    if(top>0 && top<=by+0.5){
+      const y=Math.ceil(top)+E;
+      octx.drawImage(octx.canvas, 0, y, W, 1, 0, 0, W, y);
+    }
+    if(bottom<H && bottom>=H-by-0.5){
+      const y=Math.floor(bottom)-1-E;
+      octx.drawImage(octx.canvas, 0, y, W, 1, 0, y+1, W, H-y-1);
+    }
   }
 
   return { hasImage:()=>!!img, renderOutput, redraw:()=>draw(), refitAfterLayoutChange };

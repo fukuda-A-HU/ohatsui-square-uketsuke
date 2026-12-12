@@ -579,7 +579,15 @@ function adminList_() {
       event: event
     });
   }
-  return { status: 'ok', orders: orders };
+  // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み
+  let oldest = null;
+  orders.forEach(o => { const d = new Date(o.at); if (!isNaN(d) && (!oldest || d < oldest)) oldest = d; });
+  const known = orders.length ? squarePaidByReference_(oldest ? new Date(oldest.getTime() - 24 * 3600 * 1000) : null) : { ok: true, paid: {} };
+  orders.forEach(o => {
+    if (o.payment === PAYMENT_LABELS.booth) o.paid = true;
+    else o.paid = known.ok ? !!known.paid[o.receiptNo] : null;
+  });
+  return { status: 'ok', orders: orders, squareOk: known.ok, squareError: known.ok ? '' : known.message };
 }
 
 /** 受付フォルダの中の画像だけを base64 で返す（他の Drive ファイルは読ませない） */
@@ -624,14 +632,13 @@ function adminMark_(row, receiptNo, text) {
 }
 
 /**
- * 会場払い（現金）の注文の受け取りを記録する。
- * paid=true: Square に現金の支払い（source_id: CASH）を記録し、シートの「決済ステータス」を「受取済み 日時」、
- *   「Square決済ID」「Squareレシート」を埋める。Square に記録できなければシートは変えない。
- *   冪等キーを受付番号から作るので、二度押しても Square の支払いは 1 件。
- * paid=false: 「未収」に戻す。Square に記録済みなら戻さない（Square の返金はダッシュボードで行う）。
- * 現金以外の注文と、行と受付番号が合わないときは何もしない。
+ * 会場払い（現金）の受け取りを Square に記録する（シートには書かない。支払い状況は Square だけで持つ）。
+ * 冪等キーを受付番号から作るので、二度押しても Square の支払いは 1 件。
+ * 取り消しは Square のダッシュボードで返金する（返金すると一覧で未収に戻る）。
+ * 現金以外の注文、行と受付番号が合わないとき、すでに Square に支払いがあるときは記録しない。
  */
 function adminPayment_(row, receiptNo, paid) {
+  if (!paid) return { status: 'error', message: '取り消しは Square のダッシュボードで返金してください（返金すると未収に戻ります）' };
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -639,9 +646,7 @@ function adminPayment_(row, receiptNo, paid) {
     if (!(row >= 2 && row <= sheet.getLastRow())) return { status: 'error', message: '行番号が範囲外です' };
     const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
     const cell = (name) => header.indexOf(name) + 1;
-    if (!cell('受付番号') || !cell('支払い方法') || !cell('決済ステータス') || !cell('金額') || !cell('Square決済ID')) {
-      return { status: 'error', message: 'シートに必要な列がありません' };
-    }
+    if (!cell('受付番号') || !cell('支払い方法') || !cell('金額')) return { status: 'error', message: 'シートに必要な列がありません' };
     const get = (name) => sheet.getRange(row, cell(name)).getValue();
     if (String(get('受付番号') || '') !== receiptNo) {
       return { status: 'error', message: '受付番号が一致しません（行が変わった可能性があります）' };
@@ -649,32 +654,62 @@ function adminPayment_(row, receiptNo, paid) {
     if (String(get('支払い方法') || '') !== PAYMENT_LABELS.cash) {
       return { status: 'error', message: '会場払い（現金）の注文ではありません' };
     }
-    const squareId = String(get('Square決済ID') || '');
-
-    if (!paid) {
-      if (squareId) {
-        return { status: 'error', message: 'Square に現金の支払いを記録済みです。取り消すときは Square のダッシュボードで返金してから、シートを直してください' };
-      }
-      sheet.getRange(row, cell('決済ステータス')).setValue('未収');
-      return { status: 'ok', row: row, paymentStatus: '未収' };
-    }
-
-    const now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm');
-    if (!squareId) {
-      const amount = Number(get('金額'));
-      if (!(amount > 0)) return { status: 'error', message: '金額が読めません' };
-      const event = cell('イベント') ? String(get('イベント') || '') : '';
-      const result = createSquareCashPayment_(receiptNo, amount, event);
-      if (!result.ok) return { status: 'error', message: 'Square に記録できませんでした: ' + result.message };
-      sheet.getRange(row, cell('Square決済ID')).setValue(result.payment.id);
-      if (cell('Squareレシート')) sheet.getRange(row, cell('Squareレシート')).setValue(result.payment.receipt_url || '');
-    }
-    const value = '受取済み ' + now;
-    sheet.getRange(row, cell('決済ステータス')).setValue(value);
-    return { status: 'ok', row: row, paymentStatus: value };
+    const at = get('日時');
+    const since = at instanceof Date ? new Date(at.getTime() - 24 * 3600 * 1000) : null;
+    const known = squarePaidByReference_(since);
+    if (!known.ok) return { status: 'error', message: 'Square の決済を確認できません: ' + known.message };
+    if (known.paid[receiptNo]) return { status: 'ok', row: row, paid: true, paymentId: known.paid[receiptNo], already: true };
+    const amount = Number(get('金額'));
+    if (!(amount > 0)) return { status: 'error', message: '金額が読めません' };
+    const event = cell('イベント') ? String(get('イベント') || '') : '';
+    const result = createSquareCashPayment_(receiptNo, amount, event);
+    if (!result.ok) return { status: 'error', message: 'Square に記録できませんでした: ' + result.message };
+    return { status: 'ok', row: row, paid: true, paymentId: result.payment.id };
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Square の支払いを受付番号（reference_id）で引けるようにする。
+ * ListPayments は reference_id で絞り込めないので、since 以降の支払いを取って照合する。
+ * 完了していて全額返金されていない支払いだけを「支払い済み」とする。
+ * 戻り値: { ok: true, paid: { 受付番号: 支払いID } } / { ok: false, message }
+ */
+function squarePaidByReference_(since) {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('SQUARE_ACCESS_TOKEN');
+  const locationId = squareIds_().locationId;
+  if (!token || !locationId) return { ok: false, message: '決済の設定が未完了です' };
+  const paid = {};
+  let cursor = '';
+  for (let page = 0; page < 50; page++) {
+    const q = ['location_id=' + encodeURIComponent(locationId), 'limit=100', 'sort_order=ASC'];
+    if (since) q.push('begin_time=' + encodeURIComponent(since.toISOString()));
+    if (cursor) q.push('cursor=' + encodeURIComponent(cursor));
+    const res = UrlFetchApp.fetch(squareBaseUrl_() + '/v2/payments?' + q.join('&'), {
+      method: 'get',
+      headers: { 'Authorization': 'Bearer ' + token, 'Square-Version': SQUARE_API_VERSION },
+      muteHttpExceptions: true
+    });
+    const json = JSON.parse(res.getContentText() || '{}');
+    if (res.getResponseCode() >= 300) {
+      const errs = (json.errors || []).map(er => er.detail || er.code).join(' / ');
+      Logger.log('Square list error ' + res.getResponseCode() + ': ' + res.getContentText());
+      return { ok: false, message: errs || ('HTTP ' + res.getResponseCode()) };
+    }
+    (json.payments || []).forEach(p => {
+      const ref = String(p.reference_id || '');
+      if (!ref || p.status !== 'COMPLETED') return;
+      const total = Number((p.total_money || p.amount_money || {}).amount || 0);
+      const refunded = Number((p.refunded_money || {}).amount || 0);
+      if (refunded >= total && total > 0) return;
+      paid[ref] = p.id;
+    });
+    cursor = json.cursor || '';
+    if (!cursor) return { ok: true, paid: paid };
+  }
+  return { ok: false, message: '支払いが多すぎて照合しきれません' };
 }
 
 /**

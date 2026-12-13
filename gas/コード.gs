@@ -180,15 +180,18 @@ function handleSubmit_(data) {
   }
 
   // 2.5) ARキャラを選んでいたら、keychain-ar にキーホルダーを登録して NFC の URL をもらう。
-  //      失敗しても注文は成功のまま（記録に残してスタッフが対応する）
-  let nfcUrl = needsBack ? String(data.nfcUrl || '') : '';
+  //      お客さんのURLは、ARなしならそのままタグに書く。ARありならキャラのページに一緒に出すリンクとして渡す。
+  //      AR の登録に失敗しても注文は成功のまま（タグはお客さんのURLにし、記録に残してスタッフが対応する）
+  const customerUrl = needsBack ? cleanHttpUrl_(data.nfcUrl) : '';
+  let nfcUrl = customerUrl;
   let ar = null;
   if (needsBack && data.arPickToken) {
     ar = linkArKeychain_({
       pickToken: String(data.arPickToken), receiptNo: receiptNo,
-      imageFront: data.imageFront, imageBack: data.imageBack
+      imageFront: data.imageFront, imageBack: data.imageBack, linkUrl: customerUrl
     });
     if (ar.ok) nfcUrl = ar.viewUrl;
+    else if (customerUrl.length > NFC_URL_MAX) nfcUrl = '';   // 長すぎてタグに入らない
   }
 
   // 3) スプレッドシートに記録（画像と決済は完了しているので、記録失敗でも成功を返す）
@@ -206,7 +209,8 @@ function handleSubmit_(data) {
       'Xアカウント': xAccount, '受付区分': PHASE_LABELS[phase]
     }, ar ? {
       'ARユーザーID': ar.userId || '', 'ARキャラ': ar.characterName || '',
-      'AR連携': ar.ok ? '登録済み' : ('失敗：' + ar.message)
+      'AR連携': ar.ok ? '登録済み' : ('失敗：' + ar.message),
+      'お客さんのリンク': customerUrl
     } : {}));
   } catch (logErr) {
     Logger.log('スプレッドシート記録に失敗しました: ' + logErr);
@@ -220,6 +224,7 @@ function handleSubmit_(data) {
         name: data.name, receiptNo: receiptNo, productType: productType, mode: mode, method: method,
         amount: amount, orderId: data.orderId, receiptUrl: payment ? (payment.receipt_url || '') : '',
         nfcUrl: nfcUrl, arCharacter: ar && ar.ok ? (ar.characterName || 'キャラ') : '',
+        arLink: ar && ar.ok ? customerUrl : '',
         note: data.note, phase: phase
       });
       MailApp.sendEmail({ to: email, subject: mail.subject, body: mail.body, name: MAIL_FROM_NAME });
@@ -242,6 +247,15 @@ function handleSubmit_(data) {
   });
 }
 
+const NFC_URL_MAX = 130;   // NTAG213 に書ける URL の長さの目安
+const AR_LINK_MAX = 500;   // ARありのとき、キャラのページに一緒に出すリンクの長さ
+
+/** http / https の URL だけ通す（それ以外は空にする） */
+function cleanHttpUrl_(v) {
+  const s = String(v || '').trim();
+  return (s.length <= AR_LINK_MAX && /^https?:\/\/[^\s<>"]+$/i.test(s)) ? s : '';
+}
+
 /**
  * keychain-ar（プリントキーホルダーAR）の GAS に、キーホルダーの登録を頼む。
  * Script Properties の AR_LINK_URL（keychain-ar の /exec）と AR_LINK_SECRET（向こうの LINK_SECRET と同じ値）が要る。
@@ -257,11 +271,11 @@ function linkArKeychain_(p) {
       method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true,
       payload: JSON.stringify({
         action: 'link_keychain', secret: secret, pickToken: p.pickToken, receiptNo: p.receiptNo,
-        imageFront: p.imageFront, imageBack: p.imageBack
+        imageFront: p.imageFront, imageBack: p.imageBack, linkUrl: p.linkUrl || ''
       })
     });
     const json = JSON.parse(res.getContentText() || '{}');
-    if (json.status !== 'ok' || !/^https:\/\//.test(String(json.viewUrl || '')) || String(json.viewUrl).length > 130) {
+    if (json.status !== 'ok' || !/^https:\/\//.test(String(json.viewUrl || '')) || String(json.viewUrl).length > NFC_URL_MAX) {
       return { ok: false, message: String(json.message || ('HTTP ' + res.getResponseCode())).slice(0, 100) };
     }
     return { ok: true, userId: json.userId, characterName: json.characterName, viewUrl: json.viewUrl };
@@ -350,6 +364,7 @@ function buildConfirmationMail_(o) {
   }
   if (o.arCharacter) lines.push('ARキャラ：' + o.arCharacter + '（キーホルダーにスマホをかざすとARで出ます）');
   if (o.nfcUrl) lines.push('キーホルダーにかざしたとき開くURL：' + o.nfcUrl);
+  if (o.arLink) lines.push('キャラのページに一緒に出るリンク：' + o.arLink);
   if (o.note) lines.push('備考：' + o.note);
   lines.push('');
   if (o.phase === 'preorder') {
@@ -562,7 +577,8 @@ function adminList_() {
       frontId: driveFileId_(r[col('表URL')]),
       backId: driveFileId_(r[col('裏URL')]),
       // キーホルダーの NFC タグに書く URL（印刷アプリが QR コードで出す）。無い注文は空
-      nfcUrl: col('NFC URL') >= 0 ? String(r[col('NFC URL')] || '') : '',
+      nfcUrl: col('NFC URL') >= 0 ? String(r[col('NFC URL')] || '') : '',   // タグにもQRにもこれだけを使う
+      customerLink: col('お客さんのリンク') >= 0 ? String(r[col('お客さんのリンク')] || '') : '',  // 表示用（ARありのとき）
       // 新宿から足した項目（古い記録には無いので空）
       xAccount: col('Xアカウント') >= 0 ? String(r[col('Xアカウント')] || '') : '',
       phase: col('受付区分') >= 0 ? String(r[col('受付区分')] || '') : '',

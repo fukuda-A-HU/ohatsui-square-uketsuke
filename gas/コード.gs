@@ -572,6 +572,8 @@ function adminList_() {
       paymentStatus: String(r[col('決済ステータス')] || ''),
       frontId: driveFileId_(r[col('表URL')]),
       backId: driveFileId_(r[col('裏URL')]),
+      // キーホルダーの NFC タグに書く URL（印刷アプリが QR コードで出す）。無い注文は空
+      nfcUrl: col('NFC URL') >= 0 ? String(r[col('NFC URL')] || '') : '',
       printStatus: String(r[statusCol - 1] || ''),
       // 新宿から足した項目（古い記録には無いので空）
       xAccount: col('Xアカウント') >= 0 ? String(r[col('Xアカウント')] || '') : '',

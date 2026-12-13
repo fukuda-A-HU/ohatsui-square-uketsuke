@@ -216,7 +216,7 @@
       <label>ARキャラ（任意）</label>
       <p class="field-note" id="arLead">VRoid Hub のキャラを選ぶと、キーホルダーにスマホをかざしたとき、そのキャラがARで出ます。</p>
       <button class="ghost" id="arPickBtn" type="button">VRoid Hub でキャラを選ぶ</button>
-      <p class="field-note" id="arWait" style="display:none;">開いた画面でログインしてキャラを選び、「このキャラで注文画面に戻る」を押してください。</p>
+      <p class="field-note" id="arWait">VRoid Hub のページに移ります。キャラを選んで「このキャラで注文画面に戻る」を押すと、入力した内容のままここに戻ります。</p>
       <div class="ar-chosen" id="arChosen" style="display:none;">
         <img id="arThumb" alt="">
         <span id="arName"></span>
@@ -391,11 +391,11 @@ function updateNfcUrlCounter(){
 nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
 
 /* ===== ARキャラ（任意・キーホルダーのみ） =====
-   別のタブで keychain-ar のマイキーホルダーを開き、ログインしてキャラを選んでもらう。
-   このページは同じ token で選び終わったかを確かめる。注文が済んだら GAS がキーホルダーを登録し、
+   同じタブで keychain-ar のマイキーホルダーを開き、ログインしてキャラを選んでもらう（ret でこのページに戻る）。
+   戻ってきたら、同じ token で選び終わったかを確かめる。注文が済んだら GAS がキーホルダーを登録し、
    NFC に書くURLはキャラが出るページになる */
 const arReady = !!(AR_API_URL && AR_APP_URL);
-let arPickToken = '', arChosen = null, arPollTimer = null, arPollUntil = 0;
+let arPickToken = '', arChosen = null;
 if(arReady) document.getElementById('arBox').style.display='block';
 function arRandomToken(){
   const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -411,7 +411,7 @@ function arRender(){
   const chosen=!!arChosen;
   document.getElementById('arChosen').style.display = chosen ? 'flex' : 'none';
   document.getElementById('arPickBtn').style.display = chosen ? 'none' : 'inline-block';
-  document.getElementById('arWait').style.display = (!chosen && arPollTimer) ? 'block' : 'none';
+  document.getElementById('arWait').style.display = chosen ? 'none' : 'block';
   // ARありでもリンク欄は残す（タグにはキャラのページを書き、リンクはそのページに並べて出す）
   document.getElementById('nfcUrlLabel').textContent = chosen ? '一緒に出すリンク（任意）' : 'URL（任意）';
   document.getElementById('nfcUrlArNote').style.display = chosen ? 'block' : 'none';
@@ -422,27 +422,24 @@ function arRender(){
     if(arChosen.characterThumb) img.src=arChosen.characterThumb; else img.removeAttribute('src');
   }
 }
-function arStopPoll(){ if(arPollTimer){ clearInterval(arPollTimer); arPollTimer=null; } }
-async function arPollOnce(){
-  if(!arPickToken || arChosen) return;
-  if(Date.now()>arPollUntil){ arStopPoll(); arRender(); return; }
-  try{
-    const r=await arPickStatus();
-    if(r.status==='ok' && r.done){ arChosen=r; arStopPoll(); arRender(); }
-  }catch(e){ /* 通信の失敗は次の回で取り直す */ }
-}
-document.getElementById('arPickBtn').addEventListener('click',()=>{
+/* キャラ選びは同じタブで開く（別タブだとスマホで戻れなくなることがあるため）。
+   出る前に入力内容と画像をこの端末に保存し、マイキーホルダーの「注文画面に戻る」で戻ってきたら元に戻す */
+document.getElementById('arPickBtn').addEventListener('click',async()=>{
+  const btn=document.getElementById('arPickBtn');
+  btn.disabled=true;
   arPickToken=arRandomToken();
-  const w=window.open(AR_APP_URL+'my.html?pick='+encodeURIComponent(arPickToken),'_blank');
-  if(!w){ alert('新しいタブを開けませんでした。ブラウザのポップアップの設定を確かめてください'); return; }
-  arStopPoll();
-  arPollUntil=Date.now()+30*60*1000;
-  arPollTimer=setInterval(arPollOnce,3000);
-  arRender();
+  try{
+    await draftSave();
+  }catch(e){
+    btn.disabled=false; arPickToken='';
+    alert('入力内容を一時保存できませんでした。ブラウザのプライベートモードを切るか、画像を選ぶ前にキャラを選んでください。');
+    return;
+  }
+  const ret=location.href.split('#')[0];
+  location.href=AR_APP_URL+'my.html?pick='+encodeURIComponent(arPickToken)+'&ret='+encodeURIComponent(ret);
 });
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') arPollOnce(); });
 document.getElementById('arRemove').addEventListener('click',()=>{
-  arStopPoll(); arChosen=null; arPickToken=''; arRender();
+  arChosen=null; arPickToken=''; arRender();
 });
 updateNfcUrlCounter();
 
@@ -549,8 +546,10 @@ function createEditor(prefix){
     view.scale=1; zoom.value=1;
     centerImage(); draw();
   }
+  let srcBlob=null;   // ARキャラを選びに行くあいだ保存しておく元の画像
   fileInput.addEventListener('change',e=>{
     const f=e.target.files[0]; if(!f)return;
+    srcBlob=f;
     const reader=new FileReader();
     reader.onload=ev=>{
       img=new Image();
@@ -667,7 +666,37 @@ function createEditor(prefix){
     }
   }
 
-  return { hasImage:()=>!!img, renderOutput, redraw:()=>draw(), refitAfterLayoutChange };
+  /* ARキャラを選びに別ページへ行くとき用：画像と位置・拡大を保存し、戻ってきたら元に戻す */
+  function getState(){
+    if(!img||!srcBlob||!canvas.width||!canvas.height) return null;
+    return { blob:srcBlob, scale:view.scale, rx:view.x/canvas.width, ry:view.y/canvas.height };
+  }
+  function restore(st){
+    return new Promise(resolve=>{
+      if(!st||!st.blob){ resolve(false); return; }
+      const reader=new FileReader();
+      reader.onload=ev=>{
+        const im=new Image();
+        im.onload=()=>{
+          img=im; srcBlob=st.blob;
+          cropwrap.style.display='block';
+          formCard.style.display='block';
+          fileLabel.textContent='📷 別の画像に変更';
+          fitStage();
+          scaleBase=Math.max(canvas.width/img.width, canvas.height/img.height);
+          view.scale=Number(st.scale)||1; zoom.value=view.scale;
+          view.x=(Number(st.rx)||0)*canvas.width; view.y=(Number(st.ry)||0)*canvas.height;
+          draw(); resolve(true);
+        };
+        im.onerror=()=>resolve(false);
+        im.src=ev.target.result;
+      };
+      reader.onerror=()=>resolve(false);
+      reader.readAsDataURL(st.blob);
+    });
+  }
+
+  return { hasImage:()=>!!img, renderOutput, redraw:()=>draw(), refitAfterLayoutChange, getState, restore };
 }
 
 const front=createEditor('front');
@@ -920,6 +949,83 @@ async function initPayments(){
 }
 if(!ENDPOINT_URL){document.getElementById('configWarn').style.display='block';}
 initPayments();
+
+/* ===== ARキャラ選びのあいだの一時保存（この端末の IndexedDB。戻ったら消す） ===== */
+const DRAFT_DB='uketsuke_draft', DRAFT_KEY='ar_pick', DRAFT_MARK='ar_draft', DRAFT_TTL_MS=2*60*60*1000;
+function draftDb(){
+  return new Promise((resolve,reject)=>{
+    const rq=indexedDB.open(DRAFT_DB,1);
+    rq.onupgradeneeded=()=>rq.result.createObjectStore('d');
+    rq.onsuccess=()=>resolve(rq.result);
+    rq.onerror=()=>reject(rq.error);
+  });
+}
+async function draftTx(mode,fn){
+  const db=await draftDb();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('d',mode); const st=tx.objectStore('d');
+    let out; const rq=fn(st); if(rq) rq.onsuccess=()=>{ out=rq.result; };
+    tx.oncomplete=()=>{ db.close(); resolve(out); };
+    tx.onerror=()=>{ db.close(); reject(tx.error); };
+  });
+}
+const radioVal=n=>{ const r=document.querySelector('input[name="'+n+'"]:checked'); return r?r.value:''; };
+async function draftSave(){
+  const v=id=>document.getElementById(id).value;
+  const draft={
+    savedAt:Date.now(), productType, borderMode, paymentMethod:radioVal('paymentMethod'),
+    name:v('buyerName'), email:v('email'), xAccount:v('xAccount'), note:v('note'), orderId:v('orderId'),
+    nfcUrl:nfcUrlInput.value, arPickToken, front:front.getState(), back:back.getState()
+  };
+  await draftTx('readwrite',st=>st.put(draft,DRAFT_KEY));
+  sessionStorage.setItem(DRAFT_MARK,'1');
+}
+async function draftClear(){
+  try{ sessionStorage.removeItem(DRAFT_MARK); }catch(e){}
+  try{ await draftTx('readwrite',st=>st.delete(DRAFT_KEY)); }catch(e){}
+}
+function setRadio(name,val){
+  const r=document.querySelector('input[name="'+name+'"][value="'+val+'"]');
+  if(!r||r.disabled) return;
+  r.checked=true; r.dispatchEvent(new Event('change'));
+}
+async function draftRestore(){
+  let mark=''; try{ mark=sessionStorage.getItem(DRAFT_MARK)||''; }catch(e){}
+  if(!mark) return;
+  let d=null;
+  try{ d=await draftTx('readonly',st=>st.get(DRAFT_KEY)); }catch(e){}
+  await draftClear();
+  if(!d || Date.now()-d.savedAt>DRAFT_TTL_MS) return;
+  setRadio('productType',d.productType);
+  setRadio('borderMode',d.borderMode);
+  if(d.paymentMethod) setRadio('paymentMethod',d.paymentMethod);
+  [['buyerName',d.name],['email',d.email],['xAccount',d.xAccount],['note',d.note],['orderId',d.orderId]]
+    .forEach(([id,val])=>{ if(val) document.getElementById(id).value=val; });
+  nfcUrlInput.value=d.nfcUrl||'';
+  await new Promise(r=>requestAnimationFrame(()=>r()));
+  await front.restore(d.front);
+  if(isKeychain()) await back.restore(d.back);
+  // 選び終わっていれば「選んだキャラ」を出す
+  if(d.arPickToken){
+    arPickToken=d.arPickToken;
+    try{
+      const r=await arPickStatus();
+      if(r.status==='ok' && r.done) arChosen=r; else arPickToken='';
+    }catch(e){ arPickToken=''; }
+  }
+  arRender(); updateNfcUrlCounter();
+}
+draftRestore();
+// ブラウザの「戻る」で戻ったとき（ページがそのまま残っている）は、保存分を消して選び終わったかだけ確かめる
+window.addEventListener('pageshow',async e=>{
+  if(!e.persisted) return;
+  document.getElementById('arPickBtn').disabled=false;
+  await draftClear();
+  if(arPickToken && !arChosen){
+    try{ const r=await arPickStatus(); if(r.status==='ok' && r.done) arChosen=r; else arPickToken=''; }catch(err){ arPickToken=''; }
+    arRender(); updateNfcUrlCounter();
+  }
+});
 
 function newIdempotencyKey(){
   if(window.crypto && crypto.randomUUID) return crypto.randomUUID();

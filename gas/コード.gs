@@ -192,7 +192,7 @@ function handleSubmit_(data) {
   }
 
   // 3) スプレッドシートに記録（画像と決済は完了しているので、記録失敗でも成功を返す）
-  //    列は見出しの名前で探して書く（印刷アプリが足した「印刷状況」列などとずれないように）
+  //    列は見出しの名前で探して書く（列を足したり消したりしてもずれないように）
   try {
     appendLogRow_(getLogSheet_(), Object.assign({
       'イベント': EVENT_NAME, '日時': new Date(), '受付番号': receiptNo, 'お名前': data.name || '', 'BOOTH注文番号': data.orderId || '',
@@ -509,11 +509,9 @@ function appendLogRow_(sheet, record) {
 }
 
 // ───────────── 印刷アプリ用の管理 API ─────────────
-// photo-layout-web-print の Android アプリ（qx20_print_app）が、受付一覧と画像を取り、
-// 印刷したら「印刷状況」列に書き戻すために使う。
+// 印刷アプリ（a-kun-org/keyholder-print-desktop）が、受付一覧と画像を取り、支払いを記録・返金するために使う。
+// 印刷の進み具合（「印刷状況」列）はシートに持たない。
 // Script Properties の ADMIN_PASSWORD が未設定なら、すべて拒否する。
-
-const PRINT_STATUS_HEADER = '印刷状況';
 
 function handleAdmin_(data) {
   const expected = PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD');
@@ -522,20 +520,10 @@ function handleAdmin_(data) {
   }
   if (data.action === 'admin_list') return jsonOut(adminList_());
   if (data.action === 'admin_image') return jsonOut(adminImage_(String(data.fileId || '')));
-  if (data.action === 'admin_mark') return jsonOut(adminMark_(Number(data.row), String(data.receiptNo || ''), String(data.text || '')));
+  if (data.action === 'admin_mark') return jsonOut({ status: 'error', message: '印刷状況はシートに記録しなくなりました' });
   if (data.action === 'admin_refund') return jsonOut(adminRefund_(Number(data.row), String(data.receiptNo || '')));
   if (data.action === 'admin_payment') return jsonOut(adminPayment_(Number(data.row), String(data.receiptNo || ''), data.paid === true));
   return jsonOut({ status: 'error', message: '不明な操作です' });
-}
-
-/** 「印刷状況」列の列番号（1始まり）。無ければ見出しを足す */
-function printStatusColumn_(sheet) {
-  const lastCol = Math.max(sheet.getLastColumn(), 1);
-  const header = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-  const idx = header.indexOf(PRINT_STATUS_HEADER);
-  if (idx >= 0) return idx + 1;
-  sheet.getRange(1, lastCol + 1).setValue(PRINT_STATUS_HEADER);
-  return lastCol + 1;
 }
 
 function driveFileId_(url) {
@@ -546,7 +534,6 @@ function driveFileId_(url) {
 /** 受付一覧。メールアドレスと決済IDは返さない */
 function adminList_() {
   const sheet = getLogSheet_();
-  const statusCol = printStatusColumn_(sheet);
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return { status: 'ok', orders: [] };
   const values = sheet.getRange(1, 1, lastRow, sheet.getLastColumn()).getValues();
@@ -576,7 +563,6 @@ function adminList_() {
       backId: driveFileId_(r[col('裏URL')]),
       // キーホルダーの NFC タグに書く URL（印刷アプリが QR コードで出す）。無い注文は空
       nfcUrl: col('NFC URL') >= 0 ? String(r[col('NFC URL')] || '') : '',
-      printStatus: String(r[statusCol - 1] || ''),
       // 新宿から足した項目（古い記録には無いので空）
       xAccount: col('Xアカウント') >= 0 ? String(r[col('Xアカウント')] || '') : '',
       phase: col('受付区分') >= 0 ? String(r[col('受付区分')] || '') : '',
@@ -613,26 +599,6 @@ function adminImage_(fileId) {
     mimeType: blob.getContentType(),
     data: Utilities.base64Encode(blob.getBytes())
   };
-}
-
-/** 「印刷状況」列に書き込む。行がずれていないか受付番号で確かめる */
-function adminMark_(row, receiptNo, text) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const sheet = getLogSheet_();
-    if (!(row >= 2 && row <= sheet.getLastRow())) return { status: 'error', message: '行番号が範囲外です' };
-    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-    const receiptCol = header.indexOf('受付番号') + 1;
-    const actual = String(sheet.getRange(row, receiptCol).getValue() || '');
-    if (actual !== receiptNo) return { status: 'error', message: '受付番号が一致しません（行が変わった可能性があります）' };
-    const statusCol = printStatusColumn_(sheet);
-    const value = text.slice(0, 200) || ('印刷済み ' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm'));
-    sheet.getRange(row, statusCol).setValue(value);
-    return { status: 'ok', row: row, printStatus: value };
-  } finally {
-    lock.releaseLock();
-  }
 }
 
 /**

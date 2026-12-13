@@ -74,6 +74,13 @@
   .ar-chosen{display:flex;align-items:center;gap:10px;margin-top:8px;}
   .ar-chosen img{width:48px;height:48px;border-radius:10px;object-fit:cover;background:#eee;}
   .ar-chosen span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:bold;}
+  .ar-list{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;}
+  .ar-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);
+    border-radius:10px;background:#fff;cursor:pointer;font-size:12px;color:inherit;min-width:0;}
+  .ar-item img{width:100%;aspect-ratio:1/1;border-radius:8px;object-fit:cover;background:#eee;}
+  .ar-item span{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}
+  .ar-item:disabled{opacity:.5;cursor:wait;}
+  .ar-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
   .note{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;
     font-size:12.5px;color:#9a5b1e;margin-top:10px;}
   #status{display:none;text-align:center;padding:18px;border-radius:12px;font-weight:700;margin-top:8px;}
@@ -215,11 +222,23 @@
     <div class="ar-box" id="arBox" style="display:none;">
       <label>ARキャラ（任意）</label>
       <p class="field-note" id="arLead">VRoid Hub のキャラを選ぶと、キーホルダーにスマホをかざしたとき、そのキャラがARで出ます。</p>
-      <button class="ghost" id="arPickBtn" type="button">VRoid Hub でキャラを選ぶ</button>
-      <p class="field-note" id="arWait">VRoid Hub のページに移ります。キャラを選んで「このキャラで注文画面に戻る」を押すと、入力した内容のままここに戻ります。</p>
+      <div id="arLogin">
+        <button class="ghost" id="arPickBtn" type="button">VRoid Hub にログインしてキャラを選ぶ</button>
+        <p class="field-note" id="arWait">VRoid Hub のログインページに移ります。ログインするとこの画面に戻り、ここでキャラを選べます。入力した内容はそのまま残ります。</p>
+      </div>
+      <div id="arPicker" style="display:none;">
+        <p class="field-note">キーホルダーに出すキャラをタップしてください。</p>
+        <div class="ar-list" id="arList"></div>
+        <p class="field-note" id="arListMsg"></p>
+        <div class="ar-row">
+          <button class="ghost" id="arMore" type="button" style="display:none;">もっと見る</button>
+          <button class="ghost" id="arCancel" type="button">ARキャラなしにする</button>
+        </div>
+      </div>
       <div class="ar-chosen" id="arChosen" style="display:none;">
         <img id="arThumb" alt="">
         <span id="arName"></span>
+        <button class="ghost" id="arChange" type="button">変える</button>
         <button class="ghost" id="arRemove" type="button">外す</button>
       </div>
     </div>
@@ -391,27 +410,29 @@ function updateNfcUrlCounter(){
 nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
 
 /* ===== ARキャラ（任意・キーホルダーのみ） =====
-   同じタブで keychain-ar のマイキーホルダーを開き、ログインしてキャラを選んでもらう（ret でこのページに戻る）。
-   戻ってきたら、同じ token で選び終わったかを確かめる。注文が済んだら GAS がキーホルダーを登録し、
+   同じタブで keychain-ar の pick.html を開いて VRoid Hub にログインしてもらう（ログインしたら ret でこのページに戻る）。
+   戻ったら同じ token でキャラ一覧を出し、この画面の中でキャラを選んでもらう。注文が済んだら GAS がキーホルダーを登録し、
    NFC に書くURLはキャラが出るページになる */
 const arReady = !!(AR_API_URL && AR_APP_URL);
-let arPickToken = '', arChosen = null;
+let arPickToken = '', arChosen = null, arPicking = false, arNextMaxId = '';
 if(arReady) document.getElementById('arBox').style.display='block';
 function arRandomToken(){
   const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   const a=new Uint8Array(24); crypto.getRandomValues(a);
   return Array.from(a,b=>chars[b%64]).join('');
 }
-async function arPickStatus(){
+async function arCall(action,body){
   const res=await fetch(AR_API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body:JSON.stringify({action:'pick_status',token:arPickToken})});
+    body:JSON.stringify(Object.assign({action,token:arPickToken},body||{}))});
   return res.json();
 }
+function arPickStatus(){ return arCall('pick_status'); }
+function arReset(){ arChosen=null; arPicking=false; arPickToken=''; arRender(); }
 function arRender(){
   const chosen=!!arChosen;
+  document.getElementById('arLogin').style.display = (!chosen && !arPicking) ? 'block' : 'none';
+  document.getElementById('arPicker').style.display = (!chosen && arPicking) ? 'block' : 'none';
   document.getElementById('arChosen').style.display = chosen ? 'flex' : 'none';
-  document.getElementById('arPickBtn').style.display = chosen ? 'none' : 'inline-block';
-  document.getElementById('arWait').style.display = chosen ? 'none' : 'block';
   // ARありでもリンク欄は残す（タグにはキャラのページを書き、リンクはそのページに並べて出す）
   document.getElementById('nfcUrlLabel').textContent = chosen ? '一緒に出すリンク（任意）' : 'URL（任意）';
   document.getElementById('nfcUrlArNote').style.display = chosen ? 'block' : 'none';
@@ -422,8 +443,59 @@ function arRender(){
     if(arChosen.characterThumb) img.src=arChosen.characterThumb; else img.removeAttribute('src');
   }
 }
-/* キャラ選びは同じタブで開く（別タブだとスマホで戻れなくなることがあるため）。
-   出る前に入力内容と画像をこの端末に保存し、マイキーホルダーの「注文画面に戻る」で戻ってきたら元に戻す */
+/* ログインが済んだ token なら、この画面でキャラ一覧を出す */
+async function arShowPicker(){
+  arChosen=null; arPicking=true; arNextMaxId='';
+  document.getElementById('arList').replaceChildren();
+  arRender();
+  await arLoadCharacters();
+}
+async function arLoadCharacters(){
+  const msg=document.getElementById('arListMsg'), more=document.getElementById('arMore');
+  msg.textContent='キャラを読み込んでいます…'; more.style.display='none';
+  let r;
+  try{ r=await arCall('pick_characters',{maxId:arNextMaxId}); }
+  catch(e){ msg.textContent='キャラを読み込めませんでした。通信状態を確かめてもう一度お試しください'; return; }
+  if(r.status!=='ok'){
+    if(r.code==='pick'){ arReset(); alert(r.message||'ログインの有効時間が過ぎました。もう一度ログインしてください'); return; }
+    msg.textContent=r.message||'キャラを読み込めませんでした'; return;
+  }
+  const list=document.getElementById('arList');
+  (r.characters||[]).forEach(c=>{
+    const b=document.createElement('button');
+    b.type='button'; b.className='ar-item';
+    const img=document.createElement('img'); img.alt='';
+    if(c.thumb) img.src=c.thumb;
+    const name=document.createElement('span'); name.textContent=c.name||'キャラ';
+    b.append(img,name);
+    b.addEventListener('click',()=>arChoose(c.id));
+    list.append(b);
+  });
+  arNextMaxId=r.nextMaxId||'';
+  more.style.display=arNextMaxId ? 'inline-block' : 'none';
+  msg.textContent=list.children.length ? '' : 'VRoid Hub に自分のキャラがありません。VRoid Hub にキャラをアップロードしてから選んでください。';
+}
+async function arChoose(characterId){
+  const items=[...document.querySelectorAll('#arList .ar-item')];
+  items.forEach(b=>b.disabled=true);
+  try{
+    const r=await arCall('pick_set',{characterId});
+    if(r.status==='ok'){ arChosen=r; arPicking=false; arRender(); return; }
+    if(r.code==='pick'){ arReset(); alert(r.message||'ログインの有効時間が過ぎました。もう一度ログインしてください'); return; }
+    alert(r.message||'このキャラは選べません');
+  }catch(e){ alert('キャラを選べませんでした。通信状態を確かめてもう一度お試しください'); }
+  items.forEach(b=>b.disabled=false);
+}
+/* 戻ってきたとき：ログイン済みならキャラ一覧を出す */
+async function arAfterLogin(){
+  try{
+    const r=await arPickStatus();
+    if(r.status==='ok' && r.done){ await arShowPicker(); return; }
+  }catch(e){}
+  arReset();
+}
+/* ログインは同じタブで開く（別タブだとスマホで戻れなくなることがあるため）。
+   出る前に入力内容と画像をこの端末に保存し、ログインして戻ってきたら元に戻す */
 document.getElementById('arPickBtn').addEventListener('click',async()=>{
   const btn=document.getElementById('arPickBtn');
   btn.disabled=true;
@@ -436,11 +508,12 @@ document.getElementById('arPickBtn').addEventListener('click',async()=>{
     return;
   }
   const ret=location.href.split('#')[0];
-  location.href=AR_APP_URL+'my.html?pick='+encodeURIComponent(arPickToken)+'&ret='+encodeURIComponent(ret);
+  location.href=AR_APP_URL+'pick.html?pick='+encodeURIComponent(arPickToken)+'&ret='+encodeURIComponent(ret);
 });
-document.getElementById('arRemove').addEventListener('click',()=>{
-  arChosen=null; arPickToken=''; arRender();
-});
+document.getElementById('arMore').addEventListener('click',()=>arLoadCharacters());
+document.getElementById('arCancel').addEventListener('click',arReset);
+document.getElementById('arChange').addEventListener('click',()=>arShowPicker());
+document.getElementById('arRemove').addEventListener('click',arReset);
 updateNfcUrlCounter();
 
 const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側が印刷される範囲です。</b>点線の外の暗い部分は印刷で切れるので、顔や文字などは点線より内側に置いてください。点線の位置は「フチあり」「フチなし」で少し変わります。下の<b>完成見本</b>で仕上がりを確認してください。';
@@ -1005,15 +1078,13 @@ async function draftRestore(){
   await new Promise(r=>requestAnimationFrame(()=>r()));
   await front.restore(d.front);
   if(isKeychain()) await back.restore(d.back);
-  // 選び終わっていれば「選んだキャラ」を出す
+  updateNfcUrlCounter();
+  // ログインが済んでいれば、この画面でキャラを選んでもらう
   if(d.arPickToken){
     arPickToken=d.arPickToken;
-    try{
-      const r=await arPickStatus();
-      if(r.status==='ok' && r.done) arChosen=r; else arPickToken='';
-    }catch(e){ arPickToken=''; }
+    await arAfterLogin();
+    document.getElementById('arBox').scrollIntoView({block:'center'});
   }
-  arRender(); updateNfcUrlCounter();
 }
 draftRestore();
 // ブラウザの「戻る」で戻ったとき（ページがそのまま残っている）は、保存分を消して選び終わったかだけ確かめる
@@ -1021,10 +1092,7 @@ window.addEventListener('pageshow',async e=>{
   if(!e.persisted) return;
   document.getElementById('arPickBtn').disabled=false;
   await draftClear();
-  if(arPickToken && !arChosen){
-    try{ const r=await arPickStatus(); if(r.status==='ok' && r.done) arChosen=r; else arPickToken=''; }catch(err){ arPickToken=''; }
-    arRender(); updateNfcUrlCounter();
-  }
+  if(arPickToken && !arChosen && !arPicking) await arAfterLogin();
 });
 
 function newIdempotencyKey(){
@@ -1081,8 +1149,8 @@ submitBtn.addEventListener('click',async()=>{
     // キャラ選びの有効時間（30分）が切れていないか確かめる
     try{
       const r=await arPickStatus();
-      if(!(r.status==='ok' && r.done)){ arChosen=null; arPickToken=''; arRender();
-        alert('ARキャラの選択の有効時間が過ぎました。もう一度キャラを選ぶか、「外す」でARなしにしてください'); return; }
+      if(!(r.status==='ok' && r.done && r.hasCharacter)){ arReset();
+        alert('ARキャラの選択の有効時間が過ぎました。もう一度キャラを選ぶか、ARキャラなしで注文してください'); return; }
     }catch(e){ alert('ARキャラの確認ができませんでした。通信状態を確かめてもう一度お試しください'); return; }
   }
   // ARなし：タグに書くURL。ARあり：キャラのページに一緒に出すリンク（タグにはキャラのページを書く）

@@ -224,7 +224,8 @@
       </div>
     </div>
     <div id="nfcUrlBox">
-      <label>URL（任意）</label>
+      <label id="nfcUrlLabel">URL（任意）</label>
+      <p class="field-note" id="nfcUrlArNote" style="display:none;">キーホルダーにかざすとキャラのページが開き、このリンクも一緒に表示されます。</p>
       <input type="url" id="nfcUrl" name="nfc-url" autocomplete="url" placeholder="https://example.com/...">
       <p class="char-counter" id="nfcUrlCounter">0 / 130</p>
     </div>
@@ -379,10 +380,13 @@ agreeTerms.addEventListener('change',()=>{
 /* NFCタグ書き込み用URLの文字数カウンター（NTAG213の上限130文字） */
 const nfcUrlInput=document.getElementById('nfcUrl');
 const nfcUrlCounter=document.getElementById('nfcUrlCounter');
+/* ARなし：URLをそのままタグに書くので130文字まで。ARあり：キャラのページに出すリンクなので500文字まで */
+const NFC_URL_MAX=130, AR_LINK_MAX=500;
+function nfcUrlMax(){ return arChosen ? AR_LINK_MAX : NFC_URL_MAX; }
 function updateNfcUrlCounter(){
-  const len=nfcUrlInput.value.length;
-  nfcUrlCounter.textContent=len+' / 130';
-  nfcUrlCounter.classList.toggle('over',len>130);
+  const len=nfcUrlInput.value.length, max=nfcUrlMax();
+  nfcUrlCounter.textContent=len+' / '+max;
+  nfcUrlCounter.classList.toggle('over',len>max);
 }
 nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
 
@@ -408,7 +412,10 @@ function arRender(){
   document.getElementById('arChosen').style.display = chosen ? 'flex' : 'none';
   document.getElementById('arPickBtn').style.display = chosen ? 'none' : 'inline-block';
   document.getElementById('arWait').style.display = (!chosen && arPollTimer) ? 'block' : 'none';
-  document.getElementById('nfcUrlBox').style.display = chosen ? 'none' : 'block';
+  // ARありでもリンク欄は残す（タグにはキャラのページを書き、リンクはそのページに並べて出す）
+  document.getElementById('nfcUrlLabel').textContent = chosen ? '一緒に出すリンク（任意）' : 'URL（任意）';
+  document.getElementById('nfcUrlArNote').style.display = chosen ? 'block' : 'none';
+  updateNfcUrlCounter();
   if(chosen){
     document.getElementById('arName').textContent = arChosen.characterName || 'キャラ';
     const img=document.getElementById('arThumb');
@@ -972,12 +979,14 @@ submitBtn.addEventListener('click',async()=>{
         alert('ARキャラの選択の有効時間が過ぎました。もう一度キャラを選ぶか、「外す」でARなしにしてください'); return; }
     }catch(e){ alert('ARキャラの確認ができませんでした。通信状態を確かめてもう一度お試しください'); return; }
   }
-  const nfcUrlValue=(isKeychain() && !useAr) ? nfcUrlInput.value.trim() : '';
+  // ARなし：タグに書くURL。ARあり：キャラのページに一緒に出すリンク（タグにはキャラのページを書く）
+  const nfcUrlValue=isKeychain() ? nfcUrlInput.value.trim() : '';
   if(nfcUrlValue){
+    const max=useAr ? AR_LINK_MAX : NFC_URL_MAX;
     let nfcUrlObj;
     try{ nfcUrlObj=new URL(nfcUrlValue); }catch(e){ alert('URLは http:// または https:// で始めてください'); return; }
     if(nfcUrlObj.protocol!=='http:'&&nfcUrlObj.protocol!=='https:'){alert('URLは http:// または https:// で始めてください');return;}
-    if(nfcUrlValue.length>130){alert('URLが長すぎます（130文字以内でご記入ください）');return;}
+    if(nfcUrlValue.length>max){alert('URLが長すぎます（'+max+'文字以内でご記入ください）');return;}
   }
   if(!ENDPOINT_URL){alert('送信先が未設定です。管理者にお問い合わせください。');return;}
   if(paymentMethod==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}

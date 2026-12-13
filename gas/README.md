@@ -70,7 +70,7 @@ ARキャラを選んだ注文だけ、スプレッドシートに「ARユーザ�
 
 ## 印刷アプリとの連携（管理 API）
 
-[photo-layout-web-print](https://github.com/fukuda-A-HU/photo-layout-web-print) の Android アプリ `qx20_print_app` が、受付一覧と画像を取り、SELPHY QX20 で印刷したら記録用スプレッドシートの「印刷状況」列に書き戻します。
+印刷アプリ（[a-kun-org/keyholder-print-desktop](https://github.com/a-kun-org/keyholder-print-desktop)）が、受付一覧と画像を取ります。印刷の進み具合はシートに記録しません（以前の「印刷状況」列と `admin_mark` はやめました）。
 
 1. Script Properties に `ADMIN_PASSWORD` を追加する（受付ページの `ACCESS_PASSWORD` とは別の値）
 2. 「デプロイ」→「デプロイを管理」→ 既存のデプロイを編集 →「バージョン：新バージョン」でデプロイする（`/exec` の URL は変わらない）
@@ -80,13 +80,13 @@ ARキャラを選んだ注文だけ、スプレッドシートに「ARユーザ�
 
 | action | 入力 | 返すもの |
 | --- | --- | --- |
-| `admin_list` | — | 受付一覧（行番号、受付番号、お名前、備考、商品タイプ、フチ設定、支払い、表・裏の Drive ファイル ID、印刷状況、`nfcUrl`＝NFC タグに書く URL（無ければ空）、`xAccount`、`phase`＝受付区分）。メールアドレスと決済 ID は返さない。`xAccount` と `phase` は新宿から足した項目で、古い記録では空。各行の `paid`（支払い済みか）は Square の支払いを受付番号（`reference_id`）で照合して決める（完了して全額返金されていないもの。BOOTH は常に `true`）。Square を確認できないときは `paid: null`、`squareOk: false`、`squareError` に理由。シートの「決済ステータス」は使わない |
+| `admin_list` | — | 受付一覧（行番号、受付番号、お名前、備考、商品タイプ、フチ設定、支払い、表・裏の Drive ファイル ID、`nfcUrl`＝NFC タグに書く URL（無ければ空）、`xAccount`、`phase`＝受付区分）。メールアドレスと決済 ID は返さない。`xAccount` と `phase` は新宿から足した項目で、古い記録では空。各行の `paid`（支払い済みか）は Square の支払いを受付番号（`reference_id`）で照合して決める（完了して全額返金されていないもの。BOOTH は常に `true`）。Square を確認できないときは `paid: null`、`squareOk: false`、`squareError` に理由。シートの「決済ステータス」は使わない |
 | `admin_image` | `fileId` | 画像の base64。受付フォルダの中のファイルだけ |
-| `admin_mark` | `row`, `receiptNo`, `text` | 「印刷状況」列に書き込む。受付番号が行と一致しないときは書かない |
+| `admin_mark` | — | 使わなくなった。常にエラーを返す（印刷状況はシートに記録しない） |
 | `admin_payment` | `row`, `receiptNo`, `paid: true` | 会場払い（現金）の受け取りを Square に記録する（`source_id: CASH`、`reference_id` は受付番号、冪等キーは受付番号から作るので二重記録しない）。シートには書かない。すでに Square に支払いがあれば記録しない。取り消しは `admin_refund`（または Square のダッシュボードで返金）|
 | `admin_refund` | `row`, `receiptNo` | 注文の Square の支払い（カード・現金）を、残りの全額で返金する（RefundPayment。冪等キーは支払い ID から作るので二重に返金しない）。返金すると一覧で未収になる。返金した現金の注文は「現金を受け取った」で記録し直せる |
 
-どれも `{"action": "...", "adminPassword": "..."}` を POST します。「印刷状況」列は、初めて使ったときに見出しを足します。
+どれも `{"action": "...", "adminPassword": "..."}` を POST します。
 
 ## 自動デプロイ（GitHub Actions）
 

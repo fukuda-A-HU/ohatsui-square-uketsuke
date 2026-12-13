@@ -170,7 +170,7 @@
         <span>大</span>
         <button class="ghost" id="frontReset" type="button">リセット</button>
       </div>
-      <p class="hint" id="frontHint">ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側（54×72mm）が仕上がりです。</b>点線の外の暗い帯は<b>塗り足し（3mm）</b>で、フチなし印刷で端がずれても白が出ないよう、ここまで画像を広げて送信します。帯の部分は切り落とされる前提なので、大切な要素は点線より内側に置いてください。「フチあり」では点線の内側の画像に白フチを付けて印刷します。下の<b>完成見本</b>で仕上がりを確認してください。</p>
+      <p class="hint" id="frontHint">ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側が印刷される範囲です。</b>点線の外の暗い部分は印刷で切れるので、顔や文字などは点線より内側に置いてください。点線の位置は「フチあり」「フチなし」で少し変わります。下の<b>完成見本</b>で仕上がりを確認してください。</p>
       <div class="preview-wrap">
         <p class="preview-label" id="frontPreviewLabel">完成見本</p>
         <canvas class="preview" id="frontPreview"></canvas>
@@ -199,7 +199,7 @@
         <span>大</span>
         <button class="ghost" id="backReset" type="button">リセット</button>
       </div>
-      <p class="hint">ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側（54×72mm）が仕上がりです。</b>点線の外の暗い帯は<b>塗り足し（3mm）</b>で、フチなし印刷で端がずれても白が出ないよう、ここまで画像を広げて送信します。帯の部分は切り落とされる前提なので、大切な要素は点線より内側に置いてください。「フチあり」では点線の内側の画像に白フチを付けて印刷します。下の<b>完成見本</b>で仕上がりを確認してください。</p>
+      <p class="hint">ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側が印刷される範囲です。</b>点線の外の暗い部分は印刷で切れるので、顔や文字などは点線より内側に置いてください。点線の位置は「フチあり」「フチなし」で少し変わります。下の<b>完成見本</b>で仕上がりを確認してください。</p>
       <div class="preview-wrap">
         <p class="preview-label" id="backPreviewLabel">完成見本</p>
         <canvas class="preview" id="backPreview"></canvas>
@@ -333,11 +333,16 @@ const OUT_H = Math.round(PRINT_H_MM / 25.4 * DPI); // 72mm → 850px
 const BLEED_MM = 3;
 const OUT_W_BLEED = Math.round((PRINT_W_MM + BLEED_MM * 2) / 25.4 * DPI); // 60mm → 709px
 const OUT_H_BLEED = Math.round((PRINT_H_MM + BLEED_MM * 2) / 25.4 * DPI); // 78mm → 921px
-/* 切り抜き枠（60×78mm）に対する塗り足しの割合。枠の外周のこの幅が塗り足しの帯 */
-const BLEED_FX = BLEED_MM / (PRINT_W_MM + BLEED_MM * 2);
-const BLEED_FY = BLEED_MM / (PRINT_H_MM + BLEED_MM * 2);
-/* フチあり印刷の白フチ幅(実測ベース, mm)。フチあり時に左右上へ均一に付く */
+/* フチあり印刷の白フチ幅(mm)。54×72mmの印画範囲の上下左右に均一に付く（SELPHY Photo Layoutのプレビューで3.6〜3.7mm） */
 const FUCHI_MM = 3.7;
+/* 印刷アプリは仕上がり54×72mmの画像をSELPHY Photo Layoutに渡す。SELPHYはそれを少し拡大して置くので、
+   仕上がりの端がこの幅(mm)だけ切れる。2026-12-13 iPhoneのプレビューで測った値から換算した目安（実機の印刷では未確認） */
+const SELPHY_CUT_MM = { 'フチなし':{x:0.7, y:0.9}, 'フチあり':{x:1.7, y:0.9} };
+/* 切り抜き枠（60×78mm）に対する、印刷で見える範囲の内側への幅の割合 */
+function visibleInset(){
+  const c=SELPHY_CUT_MM[borderMode]||SELPHY_CUT_MM['フチなし'];
+  return { fx:(BLEED_MM+c.x)/(PRINT_W_MM+BLEED_MM*2), fy:(BLEED_MM+c.y)/(PRINT_H_MM+BLEED_MM*2) };
+}
 /* SELPHYカードサイズ用紙の実測比（プレビュー枠 512×805px ≒ 54×85mm 縦）。完成見本は用紙レイアウトを再現 */
 const PAPER_W_MM = 54, PAPER_H_MM = 85;
 /* 缶バッジ：QX20 スクエアの印画と同じ 72mm 四方を 287dpi の正方形 PNG で出力 */
@@ -434,7 +439,7 @@ document.getElementById('arRemove').addEventListener('click',()=>{
 });
 updateNfcUrlCounter();
 
-const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側（54×72mm）が仕上がりです。</b>点線の外の暗い帯は<b>塗り足し（3mm）</b>で、フチなし印刷で端がずれても白が出ないよう、ここまで画像を広げて送信します。帯の部分は切り落とされる前提なので、大切な要素は点線より内側に置いてください。「フチあり」では点線の内側の画像に白フチを付けて印刷します。下の<b>完成見本</b>で仕上がりを確認してください。';
+const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側が印刷される範囲です。</b>点線の外の暗い部分は印刷で切れるので、顔や文字などは点線より内側に置いてください。点線の位置は「フチあり」「フチなし」で少し変わります。下の<b>完成見本</b>で仕上がりを確認してください。';
 const BADGE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の丸が缶バッジの表面（Ø58mm）の目安です。</b>丸の外側も少し含めて送信され、点線の位置に切り取り線を入れて印刷します。大事な部分は丸の内側に収めてください。';
 
 /* 1枚分（表 or 裏）のクロップエディタ。prefix = 'front' | 'back' */
@@ -483,17 +488,18 @@ function createEditor(prefix){
 
     // プレビュー枠＝SELPHYカードサイズ用紙(54×85mm 縦)のレイアウトを再現
     pctx.fillStyle='#ffffff'; pctx.fillRect(0,0,W,H);   // 用紙(白)
-    // 用紙上での写真配置：上寄せ。フチあり=左右上に均一フチ／ふちなし=幅いっぱい。
-    // 高さは 54:72 の比を保持するため、用紙の下側に余白が残る（＝実機の見た目）。
+    // 用紙上での写真配置：用紙の上 54×72mm が印画範囲で、下に余白が残る（＝実機の見た目）。
+    // フチあり=印画範囲の上下左右に均一フチ／フチなし=印画範囲いっぱい。
     let mx=0, my=0;
     if(borderMode==='フチあり'){
       mx=Math.round(W*FUCHI_MM/PAPER_W_MM);
       my=Math.round(H*FUCHI_MM/PAPER_H_MM);
     }
     const dw=W-mx*2;
-    const dh=Math.round(dw*PRINT_H_MM/PRINT_W_MM);   // 54:72 を維持
-    // 枠は塗り足し込み(60×78mm)なので、見本には内側の仕上がり部分(54×72mm)だけを使う
-    pctx.drawImage(img, sx+sw*BLEED_FX, sy+sh*BLEED_FY, sw*(1-2*BLEED_FX), sh*(1-2*BLEED_FY), mx, my, dw, dh);
+    const dh=Math.round(H*PRINT_H_MM/PAPER_H_MM)-my*2;
+    // 見本には印刷で見える範囲（点線の内側）だけを使う
+    const v=visibleInset();
+    pctx.drawImage(img, sx+sw*v.fx, sy+sh*v.fy, sw*(1-2*v.fx), sh*(1-2*v.fy), mx, my, dw, dh);
     // 写真の輪郭をうっすら（用紙の白との境目）
     pctx.strokeStyle='rgba(0,0,0,.10)'; pctx.lineWidth=1;
     pctx.strokeRect(mx+0.5, my+0.5, dw-1, dh-1);
@@ -506,10 +512,11 @@ function createEditor(prefix){
     if(!isBadge()) drawBleedOverlay();
     drawPreview();
   }
-  /* 塗り足しの帯（枠の外周 3mm）を暗くし、仕上がり線（54×72mm）を点線で示す。表示だけで、送信画像には入らない */
+  /* 印刷で見える範囲の外（塗り足し3mm＋SELPHYで切れる分）を暗くし、境目を点線で示す。表示だけで、送信画像には入らない */
   function drawBleedOverlay(){
     const W=canvas.width, H=canvas.height;
-    const ix=W*BLEED_FX, iy=H*BLEED_FY, iw=W-ix*2, ih=H-iy*2;
+    const v=visibleInset();
+    const ix=W*v.fx, iy=H*v.fy, iw=W-ix*2, ih=H-iy*2;
     ctx.save();
     ctx.fillStyle='rgba(0,0,0,.45)';
     ctx.beginPath(); ctx.rect(0,0,W,H); ctx.rect(ix,iy,iw,ih); ctx.fill('evenodd');
@@ -520,7 +527,7 @@ function createEditor(prefix){
     const fs=Math.max(9,Math.min(12,Math.floor(iy*0.75)));
     ctx.font='bold '+fs+'px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.fillStyle='rgba(255,255,255,.9)';
-    ctx.fillText('塗り足し（切り落とされる部分）', W/2, iy/2);
+    ctx.fillText('点線の外は印刷されません', W/2, iy/2);
     ctx.restore();
   }
   function centerImage(){
@@ -668,7 +675,7 @@ function updateModeLabels(){
   }
   const item = isSticker() ? 'ステッカー' : 'キーホルダー';
   const cap = borderMode==='フチあり'
-    ? '印刷される用紙の見た目です（フチあり：均一フチ＋下に余白／上部が'+item+'になります）'
+    ? '印刷される用紙の見た目です（フチあり：上下左右に白フチ＋下に余白／上部が'+item+'になります）'
     : '印刷される用紙の見た目です（フチなし：下に余白／上部が'+item+'になります）';
   ['front','back'].forEach(p=>{
     document.getElementById(p+'PreviewLabel').textContent='完成見本（'+borderMode+'）';

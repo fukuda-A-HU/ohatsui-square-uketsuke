@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "print-form",
-      "database_id": "REPLACE_WITH_D1_ID",
+      "database_id": "899ebda8-a19b-4f10-876c-d80d2fc4dab9",
       "migrations_dir": "migrations"
     }
   ],

@@ -26,7 +26,7 @@
   ],
   "vars": {
     // Square：'sandbox'（テスト）か 'production'（本番）。本番にするときは SQUARE_ACCESS_TOKEN も本番のものに入れ替える
-    "SQUARE_ENV": "sandbox"
+    "SQUARE_ENV": "production"
   },
   // テスト中は print-form-test だけ。切り替えのときに print-form.a-kun-xr.com を足す（README「切り替え」）
   "routes": [

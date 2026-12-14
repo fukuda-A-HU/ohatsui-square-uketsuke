@@ -32,45 +32,33 @@
   <div id="msg"></div>
 </form>
 <script>
-const PAYLOAD = __PAYLOAD__;
-const OPEN_UNTIL = new Date('__OPEN_UNTIL__');
+// パスワードをサーバー（/api）で確かめ、合っていたら受付フォーム本体を受け取って表示する。
+// パスワードは sessionStorage に入れ、フォームの送信でも使う（同じタブで再読み込みしたときは再入力不要）
 const $ = (id) => document.getElementById(id);
-const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-
-function closed(){
-  document.body.innerHTML = '<div class="card"><h1>受付は終了しました</h1><p style="margin:0">このページの公開期間は終了しています。</p></div>';
-}
-
-async function unlock(password){
-  const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: fromB64(PAYLOAD.s), iterations: PAYLOAD.n, hash: 'SHA-256' },
-    baseKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(PAYLOAD.i) }, key, fromB64(PAYLOAD.c));
-  return new TextDecoder().decode(plain);
-}
 
 async function tryOpen(password, silent){
   $('btn').disabled = true; $('msg').textContent = silent ? '' : '確認中…';
   try{
-    const html = await unlock(password);
-    try{ sessionStorage.setItem('gate_pw', password); }catch(e){}
-    document.open(); document.write(html); document.close();
-  }catch(e){
+    const res = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'page', password }) });
+    const r = await res.json();
+    if (r.status === 'ok' && r.html) {
+      try{ sessionStorage.setItem('gate_pw', password); }catch(e){}
+      document.open(); document.write(r.html); document.close();
+      return;
+    }
+    if (r.code === 'closed') { location.reload(); return; }
     try{ sessionStorage.removeItem('gate_pw'); }catch(_){}
-    $('btn').disabled = false;
-    $('msg').textContent = silent ? '' : 'パスワードが違います';
+    $('msg').textContent = silent ? '' : (r.code === 'auth' ? 'パスワードが違います' : (r.message || '開けませんでした'));
+  }catch(e){
+    $('msg').textContent = silent ? '' : '通信できませんでした。電波の良いところでもう一度お試しください';
   }
+  $('btn').disabled = false;
 }
 
-if (Date.now() > OPEN_UNTIL.getTime()) {
-  closed();
-} else {
-  $('f').addEventListener('submit', (e) => { e.preventDefault(); tryOpen($('pw').value, false); });
-  // 同じタブで再読み込みしたときは再入力不要
-  let saved = null; try{ saved = sessionStorage.getItem('gate_pw'); }catch(e){}
-  if (saved) tryOpen(saved, true);
-}
+$('f').addEventListener('submit', (e) => { e.preventDefault(); tryOpen($('pw').value, false); });
+let saved = null; try{ saved = sessionStorage.getItem('gate_pw'); }catch(e){}
+if (saved) tryOpen(saved, true);
 </script>
 </body>
 </html>

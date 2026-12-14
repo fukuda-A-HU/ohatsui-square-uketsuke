@@ -1,0 +1,36 @@
+// Cloudflare Workers の設定。受付フォーム（入口・本体）と API を worker/index.js が配信する
+// 秘密（ACCESS_PASSWORD / ADMIN_PASSWORD / SQUARE_ACCESS_TOKEN / AR_LINK_SECRET / GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET）は
+// wrangler secret put で入れる（README 参照）
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "print-form",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // gate.html / index.html / closed.html を文字列として読み込む
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": false }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "print-form",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "IMAGES", "bucket_name": "print-form-images" }
+  ],
+  // keychain-ar（プリントキーホルダーAR）を直接呼ぶ。キーホルダーの登録（link_keychain）に使う
+  "services": [
+    { "binding": "KAR", "service": "keychain-ar" }
+  ],
+  "vars": {
+    // Square：'sandbox'（テスト）か 'production'（本番）。本番にするときは SQUARE_ACCESS_TOKEN も本番のものに入れ替える
+    "SQUARE_ENV": "sandbox"
+  },
+  // テスト中は print-form-test だけ。切り替えのときに print-form.a-kun-xr.com を足す（README「切り替え」）
+  "routes": [
+    { "pattern": "print-form-test.a-kun-xr.com", "custom_domain": true }
+  ],
+  "observability": { "enabled": true }
+}

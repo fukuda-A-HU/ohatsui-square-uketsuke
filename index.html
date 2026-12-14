@@ -127,7 +127,7 @@
   <div id="phaseBanner" class="phase-banner" style="display:none;"></div>
 
   <div id="configWarn" class="config-warn" style="display:none;">
-    ⚠ 送信先（Google Apps Script）が未設定です。管理者はファイル冒頭の <b>ENDPOINT_URL</b> を設定してください。
+    ⚠ 送信先が未設定です。管理者はファイル冒頭の <b>ENDPOINT_URL</b> を設定してください。
   </div>
 
   <!-- ===== 商品タイプ ===== -->
@@ -339,11 +339,11 @@
    設定：ここに Google Apps Script のウェブアプリURLを貼り付け
    （gas/コード.gs を参照）
    ============================================================ */
-/* ARキャラ（任意）：keychain-ar の GAS ウェブアプリURL と、ページのURL（末尾は /）。
+/* ARキャラ（任意）：keychain-ar の API と、ページのURL（末尾は /）。
    どちらかが空のあいだは、ARキャラの欄を出さない */
-const AR_API_URL = "https://script.google.com/macros/s/AKfycbyOaiYX7nbAk95sZ-t4pvDrJr7Gnoj3E_wszSkrgNYOyDKxMhRDGdJxLKa38j3cEMan/exec";
-const AR_APP_URL = "https://fukuda-a-hu.github.io/keychain-ar/";
-const ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbx4s5fam2itqfsK3OVhskT01lB2sMdaDcuQPUI0w2KSa-jCV7V9GyL1tuBhSM_yQcqZJg/exec";
+const AR_API_URL = "https://keyholder-ar.a-kun-xr.com/api";
+const AR_APP_URL = "https://keyholder-ar.a-kun-xr.com/";
+const ENDPOINT_URL = "/api";   // 同じサイトの Worker（worker/index.js）
 /* 出力＝仕上がり(キーホルダー挿入)サイズ 54×72mm 縦向き を 300dpi で出力。
    白フチは焼き込まず、フチあり/ふちなしは印刷時にSELPHYで選ぶ（選択内容は送信データに含める）。 */
 const PRINT_W_MM = 54, PRINT_H_MM = 72, DPI = 300;
@@ -410,8 +410,8 @@ function updateNfcUrlCounter(){
 nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
 
 /* ===== ARキャラ（任意・キーホルダーのみ） =====
-   同じタブで keychain-ar の pick.html を開いて VRoid Hub にログインしてもらう（ログインしたら ret でこのページに戻る）。
-   戻ったら同じ token でキャラ一覧を出し、この画面の中でキャラを選んでもらう。注文が済んだら GAS がキーホルダーを登録し、
+   同じタブで keychain-ar の pick ページを開いて VRoid Hub にログインしてもらう（ログインしたら ret でこのページに戻る）。
+   戻ったら同じ token でキャラ一覧を出し、この画面の中でキャラを選んでもらう。注文が済んだらサーバーがキーホルダーを登録し、
    NFC に書くURLはキャラが出るページになる */
 const arReady = !!(AR_API_URL && AR_APP_URL);
 let arPickToken = '', arChosen = null, arPicking = false, arNextMaxId = '';
@@ -508,7 +508,7 @@ document.getElementById('arPickBtn').addEventListener('click',async()=>{
     return;
   }
   const ret=location.href.split('#')[0];
-  location.href=AR_APP_URL+'pick.html?pick='+encodeURIComponent(arPickToken)+'&ret='+encodeURIComponent(ret);
+  location.href=AR_APP_URL+'pick?pick='+encodeURIComponent(arPickToken)+'&ret='+encodeURIComponent(ret);
 });
 document.getElementById('arMore').addEventListener('click',()=>arLoadCharacters());
 document.getElementById('arCancel').addEventListener('click',arReset);
@@ -858,12 +858,12 @@ updateModeLabels();
 applyProductType();
 
 /* ===== お支払い（Square／現金／BOOTH） ===== */
-/* パスワードは入口ページ（gate）で入力したものを sessionStorage から受け取り、GAS 側でも照合する */
+/* パスワードは入口ページ（gate）で入力したものを sessionStorage から受け取り、サーバー側でも照合する */
 var accessPassword = (function(){ try{ return sessionStorage.getItem('gate_pw') || ''; }catch(e){ return ''; } })();
-var appConfig = null;      // GAS から受け取る公開設定（価格・SquareアプリID 等）
+var appConfig = null;      // サーバーから受け取る公開設定（価格・SquareアプリID 等）
 var squareCard = null;     // Square Web Payments SDK のカード入力欄
 var paymentMethod = 'card';
-var isPreorder = false;    // 事前受付中（カードのみ・メールかXアカウント必須）。GAS の config で決まる
+var isPreorder = false;    // 事前受付中（カードのみ・メールかXアカウント必須）。サーバーの config で決まる
 const statusBox = statusEl;
 
 function yen(n){ return '¥' + Number(n).toLocaleString('ja-JP'); }
@@ -893,7 +893,7 @@ document.querySelectorAll('input[name="paymentMethod"]').forEach(r=>{
 });
 
 async function postJSON(body){
-  // text/plain にして CORS プリフライトを回避（GAS は text/plain で受け取れる）
+  // 同じサイトの /api に JSON を送る（text/plain のままでよい）
   const res=await fetch(ENDPOINT_URL,{
     method:'POST',
     headers:{'Content-Type':'text/plain;charset=utf-8'},
@@ -912,7 +912,7 @@ function loadScript(src){
   });
 }
 
-/* X アカウントを「@ユーザー名」にそろえる（GAS 側 normalizeXAccount_ と同じ規則）。形式が違えば空文字 */
+/* X アカウントを「@ユーザー名」にそろえる（サーバー側 normalizeXAccount と同じ規則）。形式が違えば空文字 */
 function normalizeXAccount(s){
   let v=String(s||'').trim().replace(/^＠/,'@');
   const m=v.match(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/@?([^\/?#\s]+)/i);

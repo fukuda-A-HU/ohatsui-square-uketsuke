@@ -82,9 +82,6 @@ export function buildConfirmationMail(o) {
     lines.push('お支払い方法：BOOTH（ご注文済み）');
     lines.push('BOOTHの注文番号：' + String(o.orderId || '').trim());
   }
-  if (o.arCharacter) lines.push('ARキャラ：' + o.arCharacter + '（キーホルダーにスマホをかざすとARで出ます）');
-  if (o.nfcUrl) lines.push('キーホルダーにかざしたとき開くURL：' + o.nfcUrl);
-  if (o.arLink) lines.push('キャラのページに一緒に出るリンク：' + o.arLink);
   if (o.note) lines.push('備考：' + o.note);
   lines.push('');
   if (o.phase === 'preorder') {
@@ -155,7 +152,7 @@ export async function gmailPage(request, env, url) {
       const me = await mailAccount(env);
       if (!me) return page('Gmail', '<h1>まだつながっていません</h1><p><a href="/gmail">戻る</a></p>');
       try {
-        const m = buildConfirmationMail({ name: 'テスト', receiptNo: '000000-TEST', productType: 'キーホルダー', mode: 'フチあり', method: 'card', amount: 1000, receiptUrl: '', nfcUrl: 'https://example.com/', phase: 'preorder' });
+        const m = buildConfirmationMail({ name: 'テスト', receiptNo: '000000-TEST', productType: 'キーホルダー', mode: 'フチあり', method: 'card', amount: 1000, receiptUrl: '', phase: 'preorder' });
         await sendMail(env, me, '[見本] ' + m.subject, m.body);
         return page('Gmail', `<h1>見本を送りました</h1><p>${escapeHtml(me)} の受信箱を見てください。</p><p><a href="/gmail">戻る</a></p>`);
       } catch (e) {

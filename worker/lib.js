@@ -58,12 +58,6 @@ export function normalizeXAccount(s) {
   return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@' + v : '';
 }
 
-/** http / https の URL だけ通す（それ以外は空にする） */
-export function cleanHttpUrl(v, max) {
-  const s = String(v || '').trim();
-  return (s.length <= max && /^https?:\/\/[^\s<>"]+$/i.test(s)) ? s : '';
-}
-
 /** data:image/...;base64,... を { type, bytes } にする。形式が違えば null */
 export function decodeDataUrl(dataUrl) {
   const m = String(dataUrl || '').match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);

@@ -1,5 +1,5 @@
 // Cloudflare Workers の設定。受付フォーム（入口・本体）と API を worker/index.js が配信する
-// 秘密（ACCESS_PASSWORD / ADMIN_PASSWORD / SQUARE_ACCESS_TOKEN / SQUARE_SANDBOX_ACCESS_TOKEN / AR_LINK_SECRET / GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET）は
+// 秘密（ACCESS_PASSWORD / ADMIN_PASSWORD / SQUARE_ACCESS_TOKEN / SQUARE_SANDBOX_ACCESS_TOKEN / GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET）は
 // wrangler secret put で入れる（README 参照）
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -19,10 +19,6 @@
   ],
   "r2_buckets": [
     { "binding": "IMAGES", "bucket_name": "print-form-images" }
-  ],
-  // keychain-ar（プリントキーホルダーAR）を直接呼ぶ。キーホルダーの登録（link_keychain）に使う
-  "services": [
-    { "binding": "KAR", "service": "keychain-ar" }
   ],
   "vars": {
     // Square：'production'（本番）か 'sandbox'（テスト）。これだけで切り替わる

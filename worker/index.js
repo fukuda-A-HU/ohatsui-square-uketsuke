@@ -17,10 +17,10 @@ import formHtml from '../index.html';
 import closedHtml from '../closed.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
-  NFC_URL_MAX, AR_LINK_MAX, IMAGE_MAX_BYTES,
+  IMAGE_MAX_BYTES,
 } from './config.js';
 import {
-  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, cleanHttpUrl, decodeDataUrl, toBase64,
+  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, decodeDataUrl, toBase64,
 } from './lib.js';
 import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
@@ -157,30 +157,15 @@ async function handleSubmit(data, env) {
     payment = result.payment;
   }
 
-  // 2.5) ARキャラを選んでいたら、keychain-ar にキーホルダーを登録して NFC の URL をもらう。
-  //      AR の登録に失敗しても注文は成功のまま（タグはお客さんのURLにし、記録に残してスタッフが対応する）
-  const customerUrl = needsBack ? cleanHttpUrl(data.nfcUrl, AR_LINK_MAX) : '';
-  let nfcUrl = customerUrl.length <= NFC_URL_MAX ? customerUrl : '';
-  let ar = null;
-  if (needsBack && data.arPickToken) {
-    ar = await linkArKeychain(env, {
-      pickToken: String(data.arPickToken), receiptNo,
-      imageFront: data.imageFront, imageBack: data.imageBack, linkUrl: customerUrl,
-    });
-    if (ar.ok) nfcUrl = ar.viewUrl;
-  }
-
   // 3) 記録（画像と決済は完了しているので、記録に失敗しても成功を返す）
   const rec = {
     created_at: new Date().toISOString(), event: EVENT_NAME, receipt_no: receiptNo, name, booth_order: orderId,
-    email, note, front_id: frontId, back_id: backId, border_mode: mode, nfc_url: nfcUrl, product_type: productType,
+    email, note, front_id: frontId, back_id: backId, border_mode: mode, product_type: productType,
     payment_method: PAYMENT_LABELS[method], amount: method === 'booth' ? null : amount,
     square_payment_id: payment ? payment.id : '',
     payment_status: payment ? payment.status : (method === 'cash' ? '未収' : ''),
     square_receipt: payment ? (payment.receipt_url || '') : '',
     x_account: xAccount, phase: PHASE_LABELS[phase],
-    ar_user_id: ar ? (ar.userId || '') : '', ar_character: ar ? (ar.characterName || '') : '',
-    ar_status: ar ? (ar.ok ? '登録済み' : '失敗：' + ar.message) : '', customer_link: ar ? customerUrl : '',
   };
   let orderRowId = null;
   try {
@@ -199,8 +184,7 @@ async function handleSubmit(data, env) {
     try {
       const mail = buildConfirmationMail({
         name, receiptNo, productType, mode, method, amount, orderId,
-        receiptUrl: payment ? (payment.receipt_url || '') : '', nfcUrl,
-        arCharacter: ar && ar.ok ? (ar.characterName || 'キャラ') : '', arLink: ar && ar.ok ? customerUrl : '',
+        receiptUrl: payment ? (payment.receipt_url || '') : '',
         note, phase,
       });
       await sendMail(env, email, mail.subject, mail.body);
@@ -215,37 +199,8 @@ async function handleSubmit(data, env) {
     status: 'ok', mailSent, phase, receiptNo, paymentMethod: method,
     amount: method === 'booth' ? 0 : amount,
     paymentStatus: payment ? payment.status : '',
-    arLinked: !!(ar && ar.ok),
     receiptUrl: payment ? (payment.receipt_url || '') : '',
   };
-}
-
-/**
- * keychain-ar（プリントキーホルダーAR）に、キーホルダーの登録を頼む。
- * サービスバインディング KAR（なければ AR_LINK_URL）と AR_LINK_SECRET（向こうの LINK_SECRET と同じ値）が要る。
- */
-async function linkArKeychain(env, p) {
-  const target = env.AR_LINK_URL || 'https://keyholder-ar.a-kun-xr.com/api';
-  if (!env.AR_LINK_SECRET) return { ok: false, message: 'AR連携が未設定です' };
-  try {
-    const req = new Request(target, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'link_keychain', secret: env.AR_LINK_SECRET, pickToken: p.pickToken, receiptNo: p.receiptNo,
-        imageFront: p.imageFront, imageBack: p.imageBack, linkUrl: p.linkUrl || '',
-      }),
-    });
-    const res = env.KAR ? await env.KAR.fetch(req) : await fetch(req);
-    const d = await res.json().catch(() => ({}));
-    if (d.status !== 'ok' || !/^https:\/\//.test(String(d.viewUrl || '')) || String(d.viewUrl).length > NFC_URL_MAX) {
-      return { ok: false, message: String(d.message || ('HTTP ' + res.status)).slice(0, 100) };
-    }
-    return { ok: true, userId: d.userId, characterName: d.characterName, viewUrl: d.viewUrl };
-  } catch (e) {
-    console.log('AR連携に失敗しました', String(e));
-    return { ok: false, message: String(e).slice(0, 100) };
-  }
 }
 
 // ───────────── 印刷アプリ用の管理 API（GAS と同じ形） ─────────────
@@ -272,7 +227,7 @@ async function adminList(env) {
     row: r.id, at: r.created_at, receiptNo: r.receipt_no, name: r.name, note: r.note,
     productType: r.product_type, mode: r.border_mode, payment: r.payment_method, amount: Number(r.amount) || 0,
     paymentStatus: r.payment_status, frontId: r.front_id, backId: r.back_id,
-    nfcUrl: r.nfc_url, customerLink: r.customer_link, xAccount: r.x_account, phase: r.phase, event: r.event,
+    xAccount: r.x_account, phase: r.phase, event: r.event,
   }));
   // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み
   let oldest = null;

@@ -66,11 +66,10 @@
    cf workers secrets update ADMIN_PASSWORD --worker print-form       # 印刷アプリ・/gmail 用（受付ページとは別の値）
    cf workers secrets update SQUARE_ACCESS_TOKEN --worker print-form          # Square 本番のアクセストークン
    cf workers secrets update SQUARE_SANDBOX_ACCESS_TOKEN --worker print-form  # Square sandbox のアクセストークン（sandbox で試すときだけ）
-   cf workers secrets update AR_LINK_SECRET --worker print-form       # keychain-ar の LINK_SECRET と同じ値
    cf workers secrets update GMAIL_CLIENT_ID --worker print-form      # 下の「受付完了メール」
    cf workers secrets update GMAIL_CLIENT_SECRET --worker print-form
    ```
-3. `npx wrangler deploy`（keychain-ar を先にデプロイしておく。サービスバインディング `KAR` で呼ぶため）
+3. `npx wrangler deploy`
 
 ### 受付完了メール（Gmail）
 

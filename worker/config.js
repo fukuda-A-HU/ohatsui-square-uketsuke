@@ -33,6 +33,4 @@ export const SQUARE_IDS = {
 export const PAYMENT_LABELS = { card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み' };
 export const PHASE_LABELS = { preorder: '事前受付', venue: '当日受付' };
 
-export const NFC_URL_MAX = 130; // NTAG213 に書ける URL の長さの目安
-export const AR_LINK_MAX = 500; // ARありのとき、キャラのページに一緒に出すリンクの長さ
 export const IMAGE_MAX_BYTES = 15 * 1024 * 1024; // 1枚あたりの上限

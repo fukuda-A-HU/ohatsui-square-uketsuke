@@ -70,17 +70,6 @@
   .field-note{font-size:12px;color:var(--muted);margin:6px 0 0;}
   .char-counter{font-size:12px;color:var(--muted);text-align:right;margin-top:4px;}
   .char-counter.over{color:var(--accent);}
-  .ar-box{margin-bottom:14px;}
-  .ar-chosen{display:flex;align-items:center;gap:10px;margin-top:8px;}
-  .ar-chosen img{width:48px;height:48px;border-radius:10px;object-fit:cover;background:#eee;}
-  .ar-chosen span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:bold;}
-  .ar-list{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;}
-  .ar-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);
-    border-radius:10px;background:#fff;cursor:pointer;font-size:12px;color:inherit;min-width:0;}
-  .ar-item img{width:100%;aspect-ratio:1/1;border-radius:8px;object-fit:cover;background:#eee;}
-  .ar-item span{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}
-  .ar-item:disabled{opacity:.5;cursor:wait;}
-  .ar-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
   .note{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;
     font-size:12.5px;color:#9a5b1e;margin-top:10px;}
   #status{display:none;text-align:center;padding:18px;border-radius:12px;font-weight:700;margin-top:8px;}
@@ -215,43 +204,8 @@
     </div>
   </div>
 
-  <!-- ===== NFCタグに書き込むURL（キーホルダーのみ） ===== -->
-  <div class="card" id="nfcCard">
-    <p class="step" id="nfcStepLabel">STEP 4 — キーホルダーにかざしたとき開くURL</p>
-    <!-- ARキャラ（任意）：AR_API_URL と AR_APP_URL を設定したときだけ出す -->
-    <div class="ar-box" id="arBox" style="display:none;">
-      <label>ARキャラ（任意）</label>
-      <p class="field-note" id="arLead">VRoid Hub のキャラを選ぶと、キーホルダーにスマホをかざしたとき、そのキャラがARで出ます。</p>
-      <div id="arLogin">
-        <button class="ghost" id="arPickBtn" type="button">VRoid Hub にログインしてキャラを選ぶ</button>
-        <p class="field-note" id="arWait">VRoid Hub のログインページに移ります。ログインするとこの画面に戻り、ここでキャラを選べます。入力した内容はそのまま残ります。</p>
-      </div>
-      <div id="arPicker" style="display:none;">
-        <p class="field-note">キーホルダーに出すキャラをタップしてください。</p>
-        <div class="ar-list" id="arList"></div>
-        <p class="field-note" id="arListMsg"></p>
-        <div class="ar-row">
-          <button class="ghost" id="arMore" type="button" style="display:none;">もっと見る</button>
-          <button class="ghost" id="arCancel" type="button">ARキャラなしにする</button>
-        </div>
-      </div>
-      <div class="ar-chosen" id="arChosen" style="display:none;">
-        <img id="arThumb" alt="">
-        <span id="arName"></span>
-        <button class="ghost" id="arChange" type="button">変える</button>
-        <button class="ghost" id="arRemove" type="button">外す</button>
-      </div>
-    </div>
-    <div id="nfcUrlBox">
-      <label id="nfcUrlLabel">URL（任意）</label>
-      <p class="field-note" id="nfcUrlArNote" style="display:none;">キーホルダーにかざすとキャラのページが開き、このリンクも一緒に表示されます。</p>
-      <input type="url" id="nfcUrl" name="nfc-url" autocomplete="url" placeholder="https://example.com/...">
-      <p class="char-counter" id="nfcUrlCounter">0 / 130</p>
-    </div>
-  </div>
-
   <div class="card" id="formCard">
-    <p class="step" id="formStepLabel">STEP 5 — ご注文情報</p>
+    <p class="step" id="formStepLabel">STEP 4 — ご注文情報</p>
     <label>お名前・ハンドルネーム</label>
     <input type="text" id="buyerName" name="name" autocomplete="name" placeholder="例：あくん">
 
@@ -339,10 +293,6 @@
    設定：ここに Google Apps Script のウェブアプリURLを貼り付け
    （gas/コード.gs を参照）
    ============================================================ */
-/* ARキャラ（任意）：keychain-ar の API と、ページのURL（末尾は /）。
-   どちらかが空のあいだは、ARキャラの欄を出さない */
-const AR_API_URL = "https://keyholder-ar.a-kun-xr.com/api";
-const AR_APP_URL = "https://keyholder-ar.a-kun-xr.com/";
 const ENDPOINT_URL = "/api";   // 同じサイトの Worker（worker/index.js）
 /* 出力＝仕上がり(キーホルダー挿入)サイズ 54×72mm 縦向き を 300dpi で出力。
    白フチは焼き込まず、フチあり/ふちなしは印刷時にSELPHYで選ぶ（選択内容は送信データに含める）。 */
@@ -395,126 +345,6 @@ agreeTerms.addEventListener('change',()=>{
   submitBtn.disabled=!agreeTerms.checked || submitBtn.dataset.blocked==='1';
   termsAgreeLabel.classList.toggle('done',agreeTerms.checked);
 });
-
-/* NFCタグ書き込み用URLの文字数カウンター（NTAG213の上限130文字） */
-const nfcUrlInput=document.getElementById('nfcUrl');
-const nfcUrlCounter=document.getElementById('nfcUrlCounter');
-/* ARなし：URLをそのままタグに書くので130文字まで。ARあり：キャラのページに出すリンクなので500文字まで */
-const NFC_URL_MAX=130, AR_LINK_MAX=500;
-function nfcUrlMax(){ return arChosen ? AR_LINK_MAX : NFC_URL_MAX; }
-function updateNfcUrlCounter(){
-  const len=nfcUrlInput.value.length, max=nfcUrlMax();
-  nfcUrlCounter.textContent=len+' / '+max;
-  nfcUrlCounter.classList.toggle('over',len>max);
-}
-nfcUrlInput.addEventListener('input',updateNfcUrlCounter);
-
-/* ===== ARキャラ（任意・キーホルダーのみ） =====
-   同じタブで keychain-ar の pick ページを開いて VRoid Hub にログインしてもらう（ログインしたら ret でこのページに戻る）。
-   戻ったら同じ token でキャラ一覧を出し、この画面の中でキャラを選んでもらう。注文が済んだらサーバーがキーホルダーを登録し、
-   NFC に書くURLはキャラが出るページになる */
-const arReady = !!(AR_API_URL && AR_APP_URL);
-let arPickToken = '', arChosen = null, arPicking = false, arNextMaxId = '';
-if(arReady) document.getElementById('arBox').style.display='block';
-function arRandomToken(){
-  const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  const a=new Uint8Array(24); crypto.getRandomValues(a);
-  return Array.from(a,b=>chars[b%64]).join('');
-}
-async function arCall(action,body){
-  const res=await fetch(AR_API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body:JSON.stringify(Object.assign({action,token:arPickToken},body||{}))});
-  return res.json();
-}
-function arPickStatus(){ return arCall('pick_status'); }
-function arReset(){ arChosen=null; arPicking=false; arPickToken=''; arRender(); }
-function arRender(){
-  const chosen=!!arChosen;
-  document.getElementById('arLogin').style.display = (!chosen && !arPicking) ? 'block' : 'none';
-  document.getElementById('arPicker').style.display = (!chosen && arPicking) ? 'block' : 'none';
-  document.getElementById('arChosen').style.display = chosen ? 'flex' : 'none';
-  // ARありでもリンク欄は残す（タグにはキャラのページを書き、リンクはそのページに並べて出す）
-  document.getElementById('nfcUrlLabel').textContent = chosen ? '一緒に出すリンク（任意）' : 'URL（任意）';
-  document.getElementById('nfcUrlArNote').style.display = chosen ? 'block' : 'none';
-  updateNfcUrlCounter();
-  if(chosen){
-    document.getElementById('arName').textContent = arChosen.characterName || 'キャラ';
-    const img=document.getElementById('arThumb');
-    if(arChosen.characterThumb) img.src=arChosen.characterThumb; else img.removeAttribute('src');
-  }
-}
-/* ログインが済んだ token なら、この画面でキャラ一覧を出す */
-async function arShowPicker(){
-  arChosen=null; arPicking=true; arNextMaxId='';
-  document.getElementById('arList').replaceChildren();
-  arRender();
-  await arLoadCharacters();
-}
-async function arLoadCharacters(){
-  const msg=document.getElementById('arListMsg'), more=document.getElementById('arMore');
-  msg.textContent='キャラを読み込んでいます…'; more.style.display='none';
-  let r;
-  try{ r=await arCall('pick_characters',{maxId:arNextMaxId}); }
-  catch(e){ msg.textContent='キャラを読み込めませんでした。通信状態を確かめてもう一度お試しください'; return; }
-  if(r.status!=='ok'){
-    if(r.code==='pick'){ arReset(); alert(r.message||'ログインの有効時間が過ぎました。もう一度ログインしてください'); return; }
-    msg.textContent=r.message||'キャラを読み込めませんでした'; return;
-  }
-  const list=document.getElementById('arList');
-  (r.characters||[]).forEach(c=>{
-    const b=document.createElement('button');
-    b.type='button'; b.className='ar-item';
-    const img=document.createElement('img'); img.alt='';
-    if(c.thumb) img.src=c.thumb;
-    const name=document.createElement('span'); name.textContent=c.name||'キャラ';
-    b.append(img,name);
-    b.addEventListener('click',()=>arChoose(c.id));
-    list.append(b);
-  });
-  arNextMaxId=r.nextMaxId||'';
-  more.style.display=arNextMaxId ? 'inline-block' : 'none';
-  msg.textContent=list.children.length ? '' : 'VRoid Hub に自分のキャラがありません。VRoid Hub にキャラをアップロードしてから選んでください。';
-}
-async function arChoose(characterId){
-  const items=[...document.querySelectorAll('#arList .ar-item')];
-  items.forEach(b=>b.disabled=true);
-  try{
-    const r=await arCall('pick_set',{characterId});
-    if(r.status==='ok'){ arChosen=r; arPicking=false; arRender(); return; }
-    if(r.code==='pick'){ arReset(); alert(r.message||'ログインの有効時間が過ぎました。もう一度ログインしてください'); return; }
-    alert(r.message||'このキャラは選べません');
-  }catch(e){ alert('キャラを選べませんでした。通信状態を確かめてもう一度お試しください'); }
-  items.forEach(b=>b.disabled=false);
-}
-/* 戻ってきたとき：ログイン済みならキャラ一覧を出す */
-async function arAfterLogin(){
-  try{
-    const r=await arPickStatus();
-    if(r.status==='ok' && r.done){ await arShowPicker(); return; }
-  }catch(e){}
-  arReset();
-}
-/* ログインは同じタブで開く（別タブだとスマホで戻れなくなることがあるため）。
-   出る前に入力内容と画像をこの端末に保存し、ログインして戻ってきたら元に戻す */
-document.getElementById('arPickBtn').addEventListener('click',async()=>{
-  const btn=document.getElementById('arPickBtn');
-  btn.disabled=true;
-  arPickToken=arRandomToken();
-  try{
-    await draftSave();
-  }catch(e){
-    btn.disabled=false; arPickToken='';
-    alert('入力内容を一時保存できませんでした。ブラウザのプライベートモードを切るか、画像を選ぶ前にキャラを選んでください。');
-    return;
-  }
-  const ret=location.href.split('#')[0];
-  location.href=AR_APP_URL+'pick?pick='+encodeURIComponent(arPickToken)+'&ret='+encodeURIComponent(ret);
-});
-document.getElementById('arMore').addEventListener('click',()=>arLoadCharacters());
-document.getElementById('arCancel').addEventListener('click',arReset);
-document.getElementById('arChange').addEventListener('click',()=>arShowPicker());
-document.getElementById('arRemove').addEventListener('click',arReset);
-updateNfcUrlCounter();
 
 const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側が印刷される範囲です。</b>点線の外の暗い部分は印刷で切れるので、顔や文字などは点線より内側に置いてください。点線の位置は「フチあり」「フチなし」で少し変わります。下の<b>完成見本</b>で仕上がりを確認してください。';
 const BADGE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の丸が缶バッジの表面（Ø58mm）の目安です。</b>丸の外側も少し含めて送信され、点線の位置に切り取り線を入れて印刷します。大事な部分は丸の内側に収めてください。';
@@ -814,7 +644,6 @@ function applyProductType(){
 
   document.getElementById('borderCard').style.display = badge ? 'none' : 'block';
   document.getElementById('backCard').style.display = single ? 'none' : 'block';
-  document.getElementById('nfcCard').style.display = single ? 'none' : 'block';
 
   document.getElementById('frontStepLabel').textContent = badge
     ? 'STEP 1 — 缶バッジの画像'
@@ -829,8 +658,7 @@ function applyProductType(){
 
   document.getElementById('borderStepLabel').textContent = 'STEP 1 — 印刷方法を選ぶ';
   document.getElementById('backStepLabel').textContent = 'STEP 3 — 裏面（うら）の画像';
-  document.getElementById('nfcStepLabel').textContent = 'STEP 4 — キーホルダーにかざしたとき開くURL';
-  const n0 = badge ? 2 : (sticker ? 3 : 5);   // 「ご注文情報」の STEP 番号
+  const n0 = badge ? 2 : (sticker ? 3 : 4);   // 「ご注文情報」の STEP 番号
   document.getElementById('formStepLabel').textContent = 'STEP '+n0+' — ご注文情報';
   document.getElementById('payStepLabel').textContent = 'STEP '+(n0+1)+' — お支払い方法';
   document.getElementById('termsStepLabel').textContent = 'STEP '+(n0+2)+' — 画像使用に関する注意事項';
@@ -1023,78 +851,6 @@ async function initPayments(){
 if(!ENDPOINT_URL){document.getElementById('configWarn').style.display='block';}
 initPayments();
 
-/* ===== ARキャラ選びのあいだの一時保存（この端末の IndexedDB。戻ったら消す） ===== */
-const DRAFT_DB='uketsuke_draft', DRAFT_KEY='ar_pick', DRAFT_MARK='ar_draft', DRAFT_TTL_MS=2*60*60*1000;
-function draftDb(){
-  return new Promise((resolve,reject)=>{
-    const rq=indexedDB.open(DRAFT_DB,1);
-    rq.onupgradeneeded=()=>rq.result.createObjectStore('d');
-    rq.onsuccess=()=>resolve(rq.result);
-    rq.onerror=()=>reject(rq.error);
-  });
-}
-async function draftTx(mode,fn){
-  const db=await draftDb();
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction('d',mode); const st=tx.objectStore('d');
-    let out; const rq=fn(st); if(rq) rq.onsuccess=()=>{ out=rq.result; };
-    tx.oncomplete=()=>{ db.close(); resolve(out); };
-    tx.onerror=()=>{ db.close(); reject(tx.error); };
-  });
-}
-const radioVal=n=>{ const r=document.querySelector('input[name="'+n+'"]:checked'); return r?r.value:''; };
-async function draftSave(){
-  const v=id=>document.getElementById(id).value;
-  const draft={
-    savedAt:Date.now(), productType, borderMode, paymentMethod:radioVal('paymentMethod'),
-    name:v('buyerName'), email:v('email'), xAccount:v('xAccount'), note:v('note'), orderId:v('orderId'),
-    nfcUrl:nfcUrlInput.value, arPickToken, front:front.getState(), back:back.getState()
-  };
-  await draftTx('readwrite',st=>st.put(draft,DRAFT_KEY));
-  sessionStorage.setItem(DRAFT_MARK,'1');
-}
-async function draftClear(){
-  try{ sessionStorage.removeItem(DRAFT_MARK); }catch(e){}
-  try{ await draftTx('readwrite',st=>st.delete(DRAFT_KEY)); }catch(e){}
-}
-function setRadio(name,val){
-  const r=document.querySelector('input[name="'+name+'"][value="'+val+'"]');
-  if(!r||r.disabled) return;
-  r.checked=true; r.dispatchEvent(new Event('change'));
-}
-async function draftRestore(){
-  let mark=''; try{ mark=sessionStorage.getItem(DRAFT_MARK)||''; }catch(e){}
-  if(!mark) return;
-  let d=null;
-  try{ d=await draftTx('readonly',st=>st.get(DRAFT_KEY)); }catch(e){}
-  await draftClear();
-  if(!d || Date.now()-d.savedAt>DRAFT_TTL_MS) return;
-  setRadio('productType',d.productType);
-  setRadio('borderMode',d.borderMode);
-  if(d.paymentMethod) setRadio('paymentMethod',d.paymentMethod);
-  [['buyerName',d.name],['email',d.email],['xAccount',d.xAccount],['note',d.note],['orderId',d.orderId]]
-    .forEach(([id,val])=>{ if(val) document.getElementById(id).value=val; });
-  nfcUrlInput.value=d.nfcUrl||'';
-  await new Promise(r=>requestAnimationFrame(()=>r()));
-  await front.restore(d.front);
-  if(isKeychain()) await back.restore(d.back);
-  updateNfcUrlCounter();
-  // ログインが済んでいれば、この画面でキャラを選んでもらう
-  if(d.arPickToken){
-    arPickToken=d.arPickToken;
-    await arAfterLogin();
-    document.getElementById('arBox').scrollIntoView({block:'center'});
-  }
-}
-draftRestore();
-// ブラウザの「戻る」で戻ったとき（ページがそのまま残っている）は、保存分を消して選び終わったかだけ確かめる
-window.addEventListener('pageshow',async e=>{
-  if(!e.persisted) return;
-  document.getElementById('arPickBtn').disabled=false;
-  await draftClear();
-  if(arPickToken && !arChosen && !arPicking) await arAfterLogin();
-});
-
 function newIdempotencyKey(){
   if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
   return Date.now().toString(36)+Math.random().toString(36).slice(2);
@@ -1114,7 +870,6 @@ function showDone(res){
     html+='BOOTHのご注文と照合して製作します。';
   }
   html+='</div>';
-  if(res.arLinked) html+='<p class="field-note" style="margin-top:10px;">キーホルダーにスマホをかざすと、選んだキャラがARで出ます。</p>';
   if(res.mailSent) html+='<p class="field-note" style="margin-top:10px;">ご入力のメールアドレスに、<br>受付番号とご注文の内容をお送りしました。</p>';
   statusBox.innerHTML=html;
   submitBtn.textContent='送信済み';
@@ -1144,24 +899,6 @@ submitBtn.addEventListener('click',async()=>{
   if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
   if(isPreorder && paymentMethod!=='card'){alert('事前受付はクレジットカード払いのみです');return;}
   if(isPreorder && !email && !xAccount){alert('事前受付では、メールアドレスかXアカウントのどちらかを入力してください');return;}
-  const useAr=isKeychain() && !!arChosen;
-  if(useAr){
-    // キャラ選びの有効時間（30分）が切れていないか確かめる
-    try{
-      const r=await arPickStatus();
-      if(!(r.status==='ok' && r.done && r.hasCharacter)){ arReset();
-        alert('ARキャラの選択の有効時間が過ぎました。もう一度キャラを選ぶか、ARキャラなしで注文してください'); return; }
-    }catch(e){ alert('ARキャラの確認ができませんでした。通信状態を確かめてもう一度お試しください'); return; }
-  }
-  // ARなし：タグに書くURL。ARあり：キャラのページに一緒に出すリンク（タグにはキャラのページを書く）
-  const nfcUrlValue=isKeychain() ? nfcUrlInput.value.trim() : '';
-  if(nfcUrlValue){
-    const max=useAr ? AR_LINK_MAX : NFC_URL_MAX;
-    let nfcUrlObj;
-    try{ nfcUrlObj=new URL(nfcUrlValue); }catch(e){ alert('URLは http:// または https:// で始めてください'); return; }
-    if(nfcUrlObj.protocol!=='http:'&&nfcUrlObj.protocol!=='https:'){alert('URLは http:// または https:// で始めてください');return;}
-    if(nfcUrlValue.length>max){alert('URLが長すぎます（'+max+'文字以内でご記入ください）');return;}
-  }
   if(!ENDPOINT_URL){alert('送信先が未設定です。管理者にお問い合わせください。');return;}
   if(paymentMethod==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}
 
@@ -1173,8 +910,6 @@ submitBtn.addEventListener('click',async()=>{
     borderMode: isBadge() ? '' : borderMode,
     name, orderId, email, xAccount,
     note: document.getElementById('note').value.trim(),
-    nfcUrl: nfcUrlValue,
-    arPickToken: useAr ? arPickToken : '',
     submittedAt: new Date().toISOString()
   };
   if(isKeychain()){ payload.imageBack = back.renderOutput(); }

@@ -64,7 +64,8 @@
    ```
    npx wrangler secret put ACCESS_PASSWORD      # 受付ページのパスワード
    npx wrangler secret put ADMIN_PASSWORD       # 印刷アプリ・/gmail 用（受付ページとは別の値）
-   npx wrangler secret put SQUARE_ACCESS_TOKEN  # SQUARE_ENV に合わせて sandbox か本番のトークン
+   npx wrangler secret put SQUARE_ACCESS_TOKEN          # Square 本番のアクセストークン
+   npx wrangler secret put SQUARE_SANDBOX_ACCESS_TOKEN  # Square sandbox のアクセストークン（sandbox で試すときだけ）
    npx wrangler secret put AR_LINK_SECRET       # keychain-ar の LINK_SECRET と同じ値
    npx wrangler secret put GMAIL_CLIENT_ID      # 下の「受付完了メール」
    npx wrangler secret put GMAIL_CLIENT_SECRET
@@ -89,8 +90,13 @@ Google Cloud で OAuth クライアントを作り、送信元にする Google �
 
 1. Cloudflare DNS の `print-form` の CNAME（GitHub Pages 向け）を消す
 2. `wrangler.jsonc` の routes に `{ "pattern": "print-form.a-kun-xr.com", "custom_domain": true }` を足し、
-   `SQUARE_ENV` を `production` に、`SQUARE_ACCESS_TOKEN` を本番のトークンにしてデプロイ
+   `SQUARE_ENV` が `production` なのを確かめてデプロイ
 3. 印刷アプリの接続先を `https://print-form.a-kun-xr.com/api` にする
+
+### Square の本番と sandbox
+
+`wrangler.jsonc` の `SQUARE_ENV`（`production` / `sandbox`）だけで切り替わります（アプリID・ロケーションID・API と決済画面の接続先・使うトークン）。
+トークンは2つとも secret に入れておけば、切り替えのたびに入れ直す必要はありません。変えたら `npx wrangler deploy`。
 
 ## ローカルで試す
 

@@ -10,13 +10,16 @@ export function squareIds(env) {
   return { appId: env.SQUARE_APP_ID || d.appId, locationId: env.SQUARE_LOCATION_ID || d.locationId };
 }
 
-export const squareReady = (env) => !!(env.SQUARE_ACCESS_TOKEN && squareIds(env).locationId);
+/** SQUARE_ENV に合うアクセストークン（本番は SQUARE_ACCESS_TOKEN、sandbox は SQUARE_SANDBOX_ACCESS_TOKEN） */
+export const squareToken = (env) => (isProduction(env) ? env.SQUARE_ACCESS_TOKEN : env.SQUARE_SANDBOX_ACCESS_TOKEN) || '';
+
+export const squareReady = (env) => !!(squareToken(env) && squareIds(env).locationId);
 
 async function call(env, method, path, body) {
   const res = await fetch(baseUrl(env) + path, {
     method,
     headers: {
-      Authorization: 'Bearer ' + env.SQUARE_ACCESS_TOKEN,
+      Authorization: 'Bearer ' + squareToken(env),
       'Square-Version': SQUARE_API_VERSION,
       'Content-Type': 'application/json',
     },

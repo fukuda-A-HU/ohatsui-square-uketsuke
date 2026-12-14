@@ -62,13 +62,13 @@
    ```
 2. 秘密を入れる（値は本人が入力する）：
    ```
-   npx wrangler secret put ACCESS_PASSWORD --name print-form      # 受付ページのパスワード
-   npx wrangler secret put ADMIN_PASSWORD --name print-form       # 印刷アプリ・/gmail 用（受付ページとは別の値）
-   npx wrangler secret put SQUARE_ACCESS_TOKEN --name print-form          # Square 本番のアクセストークン
-   npx wrangler secret put SQUARE_SANDBOX_ACCESS_TOKEN --name print-form  # Square sandbox のアクセストークン（sandbox で試すときだけ）
-   npx wrangler secret put AR_LINK_SECRET --name print-form       # keychain-ar の LINK_SECRET と同じ値
-   npx wrangler secret put GMAIL_CLIENT_ID --name print-form      # 下の「受付完了メール」
-   npx wrangler secret put GMAIL_CLIENT_SECRET --name print-form
+   cf workers secrets update ACCESS_PASSWORD --worker print-form      # 受付ページのパスワード
+   cf workers secrets update ADMIN_PASSWORD --worker print-form       # 印刷アプリ・/gmail 用（受付ページとは別の値）
+   cf workers secrets update SQUARE_ACCESS_TOKEN --worker print-form          # Square 本番のアクセストークン
+   cf workers secrets update SQUARE_SANDBOX_ACCESS_TOKEN --worker print-form  # Square sandbox のアクセストークン（sandbox で試すときだけ）
+   cf workers secrets update AR_LINK_SECRET --worker print-form       # keychain-ar の LINK_SECRET と同じ値
+   cf workers secrets update GMAIL_CLIENT_ID --worker print-form      # 下の「受付完了メール」
+   cf workers secrets update GMAIL_CLIENT_SECRET --worker print-form
    ```
 3. `npx wrangler deploy`（keychain-ar を先にデプロイしておく。サービスバインディング `KAR` で呼ぶため）
 
@@ -88,7 +88,7 @@ Google Cloud で OAuth クライアントを作り、送信元にする Google �
 
 ## 初回デプロイ（GitHub Pages からの切り替え）
 
-1. secret を入れる（`--name print-form` を付ける。付けないと、別フォルダでは別の Worker に入る）
+1. secret を入れる（`cf workers secrets update 名前 --worker print-form`。Worker を名前で指定するので別の Worker に入らない）
 2. Cloudflare DNS の `print-form` の CNAME（旧 GitHub Pages 向け）を消す
 3. `npx wrangler deploy`（routes は `print-form.a-kun-xr.com`）
 4. 印刷アプリの接続先は既定で `https://print-form.a-kun-xr.com/api`

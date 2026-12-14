@@ -9,7 +9,7 @@
   - **事前受付**（〜12/19 10:00 開場まで）：クレジットカード払いのみ。メールアドレスか X アカウントのどちらかが必須。前日までに印刷して当日ブースで渡す
   - **当日受付**（10:00〜18:00）：カード・現金・BOOTH。連絡先は任意
 - **入口パスワード**：Worker の秘密 `ACCESS_PASSWORD`
-- **URL**：https://print-form.a-kun-xr.com/ （テスト中は https://print-form-test.a-kun-xr.com/ ）
+- **URL**：https://print-form.a-kun-xr.com/
 
 ## 支払い方法
 
@@ -62,13 +62,13 @@
    ```
 2. 秘密を入れる（値は本人が入力する）：
    ```
-   npx wrangler secret put ACCESS_PASSWORD      # 受付ページのパスワード
-   npx wrangler secret put ADMIN_PASSWORD       # 印刷アプリ・/gmail 用（受付ページとは別の値）
-   npx wrangler secret put SQUARE_ACCESS_TOKEN          # Square 本番のアクセストークン
-   npx wrangler secret put SQUARE_SANDBOX_ACCESS_TOKEN  # Square sandbox のアクセストークン（sandbox で試すときだけ）
-   npx wrangler secret put AR_LINK_SECRET       # keychain-ar の LINK_SECRET と同じ値
-   npx wrangler secret put GMAIL_CLIENT_ID      # 下の「受付完了メール」
-   npx wrangler secret put GMAIL_CLIENT_SECRET
+   npx wrangler secret put ACCESS_PASSWORD --name print-form      # 受付ページのパスワード
+   npx wrangler secret put ADMIN_PASSWORD --name print-form       # 印刷アプリ・/gmail 用（受付ページとは別の値）
+   npx wrangler secret put SQUARE_ACCESS_TOKEN --name print-form          # Square 本番のアクセストークン
+   npx wrangler secret put SQUARE_SANDBOX_ACCESS_TOKEN --name print-form  # Square sandbox のアクセストークン（sandbox で試すときだけ）
+   npx wrangler secret put AR_LINK_SECRET --name print-form       # keychain-ar の LINK_SECRET と同じ値
+   npx wrangler secret put GMAIL_CLIENT_ID --name print-form      # 下の「受付完了メール」
+   npx wrangler secret put GMAIL_CLIENT_SECRET --name print-form
    ```
 3. `npx wrangler deploy`（keychain-ar を先にデプロイしておく。サービスバインディング `KAR` で呼ぶため）
 
@@ -80,18 +80,18 @@ Google Cloud で OAuth クライアントを作り、送信元にする Google �
 2. OAuth 同意画面：外部、テストユーザーに送信元のアカウントを追加
    （「テスト」のままだとつないでから 7 日で切れるので、切れたら `/gmail` でつなぎ直す）
 3. 認証情報 → OAuth クライアント ID（ウェブアプリケーション）。承認済みのリダイレクト URI に
-   `https://print-form.a-kun-xr.com/gmail/callback` と `https://print-form-test.a-kun-xr.com/gmail/callback`
+   `https://print-form.a-kun-xr.com/gmail/callback`
 4. クライアント ID とシークレットを `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` に入れる
 5. `https://<ドメイン>/gmail` を開き、管理用パスワードを入れて「Gmail をつなぐ」→「見本を自分に送る」で確認
 
 つないでいないときはメールを送りません（注文は受け付けます）。
 
-## 切り替え（テスト → 本番）
+## 初回デプロイ（GitHub Pages からの切り替え）
 
-1. Cloudflare DNS の `print-form` の CNAME（GitHub Pages 向け）を消す
-2. `wrangler.jsonc` の routes に `{ "pattern": "print-form.a-kun-xr.com", "custom_domain": true }` を足し、
-   `SQUARE_ENV` が `production` なのを確かめてデプロイ
-3. 印刷アプリの接続先を `https://print-form.a-kun-xr.com/api` にする
+1. secret を入れる（`--name print-form` を付ける。付けないと、別フォルダでは別の Worker に入る）
+2. Cloudflare DNS の `print-form` の CNAME（旧 GitHub Pages 向け）を消す
+3. `npx wrangler deploy`（routes は `print-form.a-kun-xr.com`）
+4. 印刷アプリの接続先は既定で `https://print-form.a-kun-xr.com/api`
 
 ### Square の本番と sandbox
 

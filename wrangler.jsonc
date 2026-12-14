@@ -29,9 +29,9 @@
     // （アプリID・ロケーションID・API と決済画面の接続先・トークン。トークンは本番 SQUARE_ACCESS_TOKEN、sandbox SQUARE_SANDBOX_ACCESS_TOKEN）
     "SQUARE_ENV": "production"
   },
-  // テスト中は print-form-test だけ。切り替えのときに print-form.a-kun-xr.com を足す（README「切り替え」）
+  // 先に Cloudflare DNS の print-form の CNAME（旧 GitHub Pages 向け）を消してからデプロイする
   "routes": [
-    { "pattern": "print-form-test.a-kun-xr.com", "custom_domain": true }
+    { "pattern": "print-form.a-kun-xr.com", "custom_domain": true }
   ],
   "observability": { "enabled": true }
 }

@@ -1,7 +1,8 @@
 /**
  * 画像受付＋Square決済 — Cloudflare Workers 版（もとは gas/コード.gs）
  *
- *   GET  /               … パスワード入口（gate.html）。期間後は終了ページ（closed.html）
+ *   GET  /               … 受付フォーム（index.html）。REQUIRE_ACCESS_PASSWORD が true ならパスワード入口（gate.html）。
+ *                          期間外は終了ページ（closed.html）
  *   POST /api            … フォームと印刷アプリからの操作（{ action, ... } の JSON）
  *                          page   … パスワードが合えば受付フォーム本体（index.html）を返す
  *                          config … 決済フォームの初期化に要る公開情報
@@ -17,7 +18,7 @@ import formHtml from '../index.html';
 import closedHtml from '../closed.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
-  IMAGE_MAX_BYTES,
+  IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS,
 } from './config.js';
 import {
   json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, decodeDataUrl, toBase64,
@@ -28,6 +29,15 @@ import {
 import { buildConfirmationMail, sendMail, gmailPage } from './mail.js';
 
 const isOpen = () => { const now = Date.now(); return now >= OPEN_FROM.getTime() && now <= OPEN_UNTIL.getTime(); };
+const isHidden = (p) => HIDDEN_PRODUCTS.includes(p);
+
+/** 受付フォーム本体。隠す商品の選択肢は CSS で消す（HTML 側はそのまま残す） */
+function formPage() {
+  if (!HIDDEN_PRODUCTS.length) return formHtml;
+  const css = HIDDEN_PRODUCTS.map((p) => `label[data-product="${p}"]{display:none!important;}`).join('');
+  return formHtml.replace('</head>', `<style>${css}</style>\n</head>`);
+}
+
 const currentPhase = () => (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' : 'venue');
 
 export default {
@@ -37,7 +47,8 @@ export default {
     try {
       if (path === '/' || path === '/index.html') {
         if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
-        return html(Date.now() > OPEN_UNTIL.getTime() ? closedHtml : gateHtml);
+        if (REQUIRE_ACCESS_PASSWORD) return html(Date.now() > OPEN_UNTIL.getTime() ? closedHtml : gateHtml);
+        return html(isOpen() ? formPage() : closedHtml);
       }
       if (path === '/api' || path === '/api/') return await apiEntry(request, env);
       if (path === '/gmail' || path === '/gmail/callback') return await gmailPage(request, env, url);
@@ -64,11 +75,11 @@ async function apiEntry(request, env) {
     // 印刷アプリ用の管理 API。受付期間に関係なく、ADMIN_PASSWORD で守る
     if (String(data.action || '').startsWith('admin_')) return json(await handleAdmin(data, env));
 
-    if (!env.ACCESS_PASSWORD || !sameText(data.password, env.ACCESS_PASSWORD)) {
+    if (REQUIRE_ACCESS_PASSWORD && (!env.ACCESS_PASSWORD || !sameText(data.password, env.ACCESS_PASSWORD))) {
       return json({ status: 'error', code: 'auth', message: 'パスワードが違います' });
     }
     if (!isOpen()) return json({ status: 'error', code: 'closed', message: '受付期間外です' });
-    if (data.action === 'page') return json({ status: 'ok', html: formHtml });
+    if (data.action === 'page') return json({ status: 'ok', html: formPage() });
     if (data.action === 'config') return json(publicConfig(env));
     return json(await handleSubmit(data, env));
   } catch (e) {
@@ -97,6 +108,7 @@ function publicConfig(env) {
 
 async function handleSubmit(data, env) {
   const productType = (data.productType === '缶バッジ' || data.productType === 'ステッカー') ? data.productType : 'キーホルダー';
+  if (isHidden(productType)) return { status: 'error', message: 'この商品はいま受け付けていません' };
   const isBadge = productType === '缶バッジ';
   const needsBack = productType === 'キーホルダー'; // 裏面があるのはキーホルダーだけ
   const method = ['card', 'cash', 'booth'].includes(data.paymentMethod) ? data.paymentMethod : '';

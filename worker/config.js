@@ -19,6 +19,13 @@ export const PRICES = {
   'ステッカー': 200, // キーホルダーの表面と同じ 54×72mm の画像1枚（裏面・NFCなし）
 };
 
+// 入口のパスワード（ACCESS_PASSWORD）を求めるか。false なら / で受付フォームをそのまま開く
+// （印刷アプリ用の ADMIN_PASSWORD はこれとは別で、いつも必要）
+export const REQUIRE_ACCESS_PASSWORD = false;
+
+// 受付フォームで隠す商品。ここから消せばすぐ元に戻る（価格・印刷の処理はそのまま残してある）
+export const HIDDEN_PRODUCTS = ['缶バッジ'];
+
 export const SQUARE_API_VERSION = '2025-01-23';
 
 // 受付完了メールの差出人名（送信元アドレスは Gmail をつないだ Google アカウント）

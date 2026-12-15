@@ -94,6 +94,9 @@
   .price-line small{color:var(--muted);font-size:12px;}
   #cardWrap{margin-top:14px;}
   #card-container{min-height:90px;}
+  #card-container .sq-card-message:empty{display:none;}  /* エラーがないときは下の空き場所を出さない */
+  #cardStatus:empty{display:none;}
+  #cardBrands{font-size:13px;color:var(--muted);margin:0 0 8px;}
   .modes label.disabled{opacity:.5;cursor:not-allowed;}
   .receipt{background:#fff;border:2px dashed var(--ok);border-radius:12px;padding:14px;margin-top:10px;
     color:var(--text);font-weight:400;text-align:center;}
@@ -246,6 +249,7 @@
 
     <div id="cardWrap">
       <div id="sandboxNote" class="note" style="display:none;">テストモード（Sandbox）：実際には請求されません。テストカード 4111 1111 1111 1111 / 有効期限は未来の日付 / CVV 111 などで試せます。</div>
+      <p id="cardBrands">使えるカードはVisaとMastercardのみです。</p>
       <div id="card-container"></div>
       <p class="field-note" id="cardStatus">カード入力欄を読み込み中…</p>
     </div>

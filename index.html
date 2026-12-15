@@ -248,6 +248,17 @@
     </div>
   </div>
 
+  <!-- ===== キーホルダーの電子タグの説明（キーホルダーのみ） ===== -->
+  <div class="card" id="nfcCard">
+    <p class="side-title">電子タグ付きのキーホルダーです</p>
+    <ul class="terms-list">
+      <li>キーホルダーには電子タグ（NFC）が付いています。</li>
+      <li>受け取ったあとスマホでタッチすると、各種アカウントと紐づいたページを作れます。ほかの人がタッチしたときに、あなたのプロフィール画面を表示できます。</li>
+      <li>タッチすると指定のURLが開くだけの、シンプルな使い方もできます。</li>
+      <li>このサービスは予告なく終了する場合があります。</li>
+    </ul>
+  </div>
+
   <!-- ===== 画像使用に関する注意事項（受付画面に統合） ===== -->
   <div class="card" id="termsCard">
     <p class="step" id="termsStepLabel">STEP 7 — 画像使用に関する注意事項</p>
@@ -643,6 +654,7 @@ function applyProductType(){
                : 'キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください');
 
   document.getElementById('borderCard').style.display = badge ? 'none' : 'block';
+  document.getElementById('nfcCard').style.display = single ? 'none' : 'block';   // 電子タグはキーホルダーだけ
   document.getElementById('backCard').style.display = single ? 'none' : 'block';
 
   document.getElementById('frontStepLabel').textContent = badge

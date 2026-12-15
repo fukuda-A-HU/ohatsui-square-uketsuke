@@ -228,7 +228,7 @@
     <p class="price-line">お支払い金額 <b id="priceLabel">—</b> <small>（税込）</small></p>
     <div class="modes" id="paymentModes">
       <label id="payCardOption"><input type="radio" name="paymentMethod" value="card" checked>
-        <span>クレジットカードで今すぐ支払う<small>Square の安全な決済画面で処理します</small></span></label>
+        <span>クレジットカードで今すぐ支払う</span></label>
       <label><input type="radio" name="paymentMethod" value="cash">
         <span>現金で支払う（会場）<small>送信後に表示される<b>受付番号</b>をスタッフに伝えてお支払いください</small></span></label>
       <label><input type="radio" name="paymentMethod" value="booth">
@@ -853,7 +853,7 @@ async function initPayments(){
     const payments=window.Square.payments(sq.appId, sq.locationId);
     squareCard=await payments.card();
     await squareCard.attach('#card-container');
-    document.getElementById('cardStatus').textContent='カード情報を入力してください。カード情報はこのページやサーバーには保存されません。';
+    document.getElementById('cardStatus').textContent='';
   }catch(err){
     console.error(err);
     squareCard=null;

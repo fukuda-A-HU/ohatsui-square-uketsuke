@@ -93,6 +93,9 @@
   .price-line b{font-size:22px;color:var(--accent);}
   .price-line small{color:var(--muted);font-size:12px;}
   #cardWrap{margin-top:14px;}
+  #couponWrap{margin-top:12px;font-size:14px;}
+  #couponWrap summary{cursor:pointer;color:var(--muted);}
+  #couponCode{margin-top:8px;}
   #card-container{min-height:90px;}
   #card-container .sq-card-message:empty{display:none;}  /* エラーがないときは下の空き場所を出さない */
   #cardStatus:empty{display:none;}
@@ -246,6 +249,12 @@
       <label><input type="radio" name="paymentMethod" value="booth">
         <span>BOOTHで注文済み<small>BOOTHの注文番号をご入力ください</small></span></label>
     </div>
+
+    <details id="couponWrap">
+      <summary>クーポンコードをお持ちの方</summary>
+      <input type="text" id="couponCode" name="coupon-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="クーポンコード">
+      <p class="field-note">コードを入力すると、お支払いなし（¥0）で送信できます。</p>
+    </details>
 
     <div id="cardWrap">
       <div id="sandboxNote" class="note" style="display:none;">テストモード（Sandbox）：実際には請求されません。テストカード 4111 1111 1111 1111 / 有効期限は未来の日付 / CVV 111 などで試せます。</div>
@@ -791,19 +800,25 @@ function yen(n){ return '¥' + Number(n).toLocaleString('ja-JP'); }
 function currentPrice(){ return appConfig && appConfig.prices ? appConfig.prices[productType] : null; }
 function cardAvailable(){ return !!(appConfig && appConfig.square && appConfig.square.enabled && squareCard); }
 
+/* クーポンコードが入っていれば、選んだ支払い方法の代わりにクーポン（0円・決済なし）で送る。照合はサーバー側 */
+function couponCode(){ const el=document.getElementById('couponCode'); return el ? el.value.trim() : ''; }
+function effectiveMethod(){ return couponCode() ? 'coupon' : paymentMethod; }
+
 function updatePayUI(){
   const priceLabel=document.getElementById('priceLabel');
   if(!priceLabel) return;
   const price=currentPrice();
-  priceLabel.textContent = paymentMethod==='booth' ? 'BOOTHでお支払い済み' : (price!=null ? yen(price) : '—');
-  document.getElementById('cardWrap').style.display = paymentMethod==='card' ? 'block' : 'none';
-  document.getElementById('orderIdWrap').style.display = paymentMethod==='booth' ? 'block' : 'none';
+  const method=effectiveMethod();
+  priceLabel.textContent = method==='coupon' ? yen(0)+'（クーポン）' : (method==='booth' ? 'BOOTHでお支払い済み' : (price!=null ? yen(price) : '—'));
+  document.getElementById('paymentModes').style.display = method==='coupon' ? 'none' : '';
+  document.getElementById('cardWrap').style.display = method==='card' ? 'block' : 'none';
+  document.getElementById('orderIdWrap').style.display = method==='booth' ? 'block' : 'none';
   if(submitBtn.textContent!=='送信済み'){
-    submitBtn.textContent = paymentMethod==='card' && price!=null
-      ? yen(price)+' を支払って送信する'
-      : 'この画像で送信する';
+    submitBtn.textContent = method==='coupon' ? 'クーポンで送信する'
+      : (method==='card' && price!=null ? yen(price)+' を支払って送信する' : 'この画像で送信する');
   }
 }
+document.getElementById('couponCode').addEventListener('input',updatePayUI);
 document.querySelectorAll('input[name="paymentMethod"]').forEach(r=>{
   r.addEventListener('change',e=>{
     if(!e.target.checked)return;
@@ -957,6 +972,9 @@ function showDone(res){
     html+='カードでのお支払い（'+yen(res.amount)+'）が<br>完了しました。';
     if(res.receiptUrl) html+='<br><a href="'+res.receiptUrl+'" target="_blank" rel="noopener">Square の領収書を見る</a>';
     if(res.phase==='preorder') html+='<br><br><b>当日ブースでこの受付番号をお伝えください。</b><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
+  }else if(res.paymentMethod==='coupon'){
+    html+='クーポンで受け付けました。<br>お支払いはありません。';
+    if(res.phase==='preorder') html+='<br><br><b>当日ブースでこの受付番号をお伝えください。</b><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else if(res.paymentMethod==='cash'){
     html+='<b>会場でこの受付番号をスタッフに伝え、<br>'+yen(res.amount)+' を現金でお支払いください。</b><br><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else{
@@ -980,25 +998,26 @@ document.getElementById('newOrderBtn').addEventListener('click',()=>{
 
 submitBtn.addEventListener('click',async()=>{
   if(!agreeTerms.checked){alert('「画像使用に関する注意事項」に同意してください');return;}
+  const method=effectiveMethod();
   const name=document.getElementById('buyerName').value.trim();
-  const orderId=paymentMethod==='booth' ? document.getElementById('orderId').value.trim() : '';
+  const orderId=method==='booth' ? document.getElementById('orderId').value.trim() : '';
   const email=document.getElementById('email').value.trim();
   const xRaw=document.getElementById('xAccount').value.trim();
   const xAccount=normalizeXAccount(xRaw);
   if(!front.hasImage()){alert(isKeychain()?'表面の画像を選択してください':'画像を選択してください');return;}
   if(isKeychain() && !back.hasImage()){alert('裏面の画像を選択してください');return;}
-  if(paymentMethod==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
+  if(method==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
   if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
   if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
-  if(isPreorder && paymentMethod!=='card'){alert('事前受付はクレジットカード払いのみです');return;}
+  if(isPreorder && method!=='card' && method!=='coupon'){alert('事前受付はクレジットカード払いのみです');return;}
   if(isPreorder && !email && !xAccount){alert('事前受付では、メールアドレスかXアカウントのどちらかを入力してください');return;}
   if(!ENDPOINT_URL){alert('送信先が未設定です。管理者にお問い合わせください。');return;}
-  if(paymentMethod==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}
+  if(method==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}
 
   submitBtn.disabled=true;
   const payload={
     productType,
-    paymentMethod,
+    paymentMethod: method,
     imageFront: front.renderOutput(),
     borderMode: isBadge() ? '' : borderMode,
     name, orderId, email, xAccount,
@@ -1006,9 +1025,10 @@ submitBtn.addEventListener('click',async()=>{
     submittedAt: new Date().toISOString()
   };
   if(isKeychain()){ payload.imageBack = back.renderOutput(); }
+  if(method==='coupon'){ payload.couponCode = couponCode(); }
 
   try{
-    if(paymentMethod==='card'){
+    if(method==='card'){
       statusBox.className='load'; statusBox.textContent='カード情報を確認中…';
       // 本人認証（3Dセキュア）が必要なカードはここで認証画面が出る
       const tk=await squareCard.tokenize({
@@ -1027,7 +1047,7 @@ submitBtn.addEventListener('click',async()=>{
       payload.idempotencyKey=newIdempotencyKey();
     }
     statusBox.className='load';
-    statusBox.textContent = paymentMethod==='card' ? '決済と送信を処理中…\n画面を閉じずにお待ちください' : '送信中…\nしばらくお待ちください';
+    statusBox.textContent = method==='card' ? '決済と送信を処理中…\n画面を閉じずにお待ちください' : '送信中…\nしばらくお待ちください';
     const res=await postJSON(payload);
     if(res.status!=='ok'){
       if(res.code==='closed'){ showClosed(); return; }

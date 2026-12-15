@@ -106,12 +106,22 @@ function publicConfig(env) {
   };
 }
 
+/** クーポンコードの照合。COUPON_CODES はカンマか改行区切り。未設定ならどれも通さない */
+function couponMatches(env, input) {
+  const code = String(input || '').trim();
+  if (!code) return false;
+  const codes = String(env.COUPON_CODES || '').split(/[\s,]+/).filter(Boolean);
+  let ok = false;
+  for (const c of codes) if (sameText(code, c)) ok = true;
+  return ok;
+}
+
 async function handleSubmit(data, env) {
   const productType = (data.productType === '缶バッジ' || data.productType === 'ステッカー') ? data.productType : 'キーホルダー';
   if (isHidden(productType)) return { status: 'error', message: 'この商品はいま受け付けていません' };
   const isBadge = productType === '缶バッジ';
   const needsBack = productType === 'キーホルダー'; // 裏面があるのはキーホルダーだけ
-  const method = ['card', 'cash', 'booth'].includes(data.paymentMethod) ? data.paymentMethod : '';
+  const method = ['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '';
   if (!method) return { status: 'error', message: '支払い方法を選んでください' };
 
   // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
@@ -121,15 +131,19 @@ async function handleSubmit(data, env) {
   const xRaw = String(data.xAccount || '').trim();
   const xAccount = normalizeXAccount(xRaw);
   if (xRaw && !xAccount) return { status: 'error', message: 'Xアカウントの形式が正しくありません（例：@akun）' };
+  // クーポンは決済なし（0円）。コードは secret COUPON_CODES にだけ置き、ここで照合する
+  if (method === 'coupon' && !couponMatches(env, data.couponCode)) {
+    return { status: 'error', code: 'coupon', message: 'クーポンコードが正しくありません' };
+  }
   if (phase === 'preorder') {
-    if (method !== 'card') return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
+    if (method !== 'card' && method !== 'coupon') return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
     if (!email && !xAccount) return { status: 'error', code: 'preorder', message: '事前受付では、メールアドレスかXアカウントのどちらかを入力してください' };
   }
   if (method === 'booth' && !String(data.orderId || '').trim()) return { status: 'error', message: 'BOOTHの注文番号を入力してください' };
   if (method === 'card' && !data.sourceId) return { status: 'error', message: 'カード情報が読み取れませんでした' };
 
   const mode = isBadge ? '缶バッジ' : ((data.borderMode === 'フチあり' || data.borderMode === 'フチなし') ? data.borderMode : '未指定');
-  const amount = PRICES[productType];
+  const amount = method === 'coupon' ? 0 : PRICES[productType];
   const receiptNo = newReceiptNo();
   const name = String(data.name || '').slice(0, 100);
   const orderId = String(data.orderId || '').slice(0, 100);
@@ -175,7 +189,7 @@ async function handleSubmit(data, env) {
     email, note, front_id: frontId, back_id: backId, border_mode: mode, product_type: productType,
     payment_method: PAYMENT_LABELS[method], amount: method === 'booth' ? null : amount,
     square_payment_id: payment ? payment.id : '',
-    payment_status: payment ? payment.status : (method === 'cash' ? '未収' : ''),
+    payment_status: payment ? payment.status : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : '')),
     square_receipt: payment ? (payment.receipt_url || '') : '',
     x_account: xAccount, phase: PHASE_LABELS[phase],
   };
@@ -248,7 +262,7 @@ async function adminList(env) {
     ? await paidByReference(env, oldest ? new Date(oldest.getTime() - 24 * 3600 * 1000) : null)
     : { ok: true, paid: {} };
   for (const o of orders) {
-    o.paid = o.payment === PAYMENT_LABELS.booth ? true : (known.ok ? !!known.paid[o.receiptNo] : null);
+    o.paid = (o.payment === PAYMENT_LABELS.booth || o.payment === PAYMENT_LABELS.coupon) ? true : (known.ok ? !!known.paid[o.receiptNo] : null);
   }
   return { status: 'ok', orders, squareOk: known.ok, squareError: known.ok ? '' : known.message };
 }

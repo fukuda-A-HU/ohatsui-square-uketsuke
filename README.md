@@ -30,6 +30,7 @@
 | 公開期間 | `worker/config.js` の `OPEN_FROM` / `OPEN_UNTIL` | 期間外の送信・決済は拒否。期限後は `/` が終了ページ（`closed.html`）になる |
 | 事前受付の制限 | `PREORDER_UNTIL` | この時刻までは、カード以外の支払いと、メール・X アカウントが両方空の送信を拒否 |
 | 管理 API・Gmail 接続 | `ADMIN_PASSWORD` | 印刷アプリと `/gmail` だけが使う |
+| クーポン | secret `COUPON_CODES`（カンマか改行区切り） | 合うコードを入れた注文は Square を通さず 0 円で記録（支払い方法「クーポン（無料）」）。未設定ならどのコードも通らない |
 
 > このリポジトリは Public なので、`index.html` のソース自体は GitHub 上で読めます（秘密情報は入っていません）。
 > Square のアクセストークンなどの秘密は Worker の secret にだけ置きます。
@@ -68,6 +69,7 @@
    cf workers secrets update SQUARE_SANDBOX_ACCESS_TOKEN --worker print-form  # Square sandbox のアクセストークン（sandbox で試すときだけ）
    cf workers secrets update GMAIL_CLIENT_ID --worker print-form      # 下の「受付完了メール」
    cf workers secrets update GMAIL_CLIENT_SECRET --worker print-form
+   cf workers secrets update COUPON_CODES --worker print-form         # クーポンコード（任意。消せばクーポンは使えなくなる）
    ```
 3. `npx wrangler deploy`
 

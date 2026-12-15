@@ -37,7 +37,7 @@ export const SQUARE_IDS = {
   production: { appId: 'sq0idp-ufzNw4oixb1HQUKQ-cAzbA', locationId: 'LPHTTCPGJ9DKC' },
 };
 
-export const PAYMENT_LABELS = { card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み' };
+export const PAYMENT_LABELS = { card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み', coupon: 'クーポン（無料）' };
 export const PHASE_LABELS = { preorder: '事前受付', venue: '当日受付' };
 
 export const IMAGE_MAX_BYTES = 15 * 1024 * 1024; // 1枚あたりの上限

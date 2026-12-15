@@ -78,6 +78,8 @@ export function buildConfirmationMail(o) {
   } else if (o.method === 'cash') {
     lines.push('お支払い方法：現金（会場でお支払い）');
     lines.push('お支払い金額：' + yen(o.amount) + '（未払い）');
+  } else if (o.method === 'coupon') {
+    lines.push('お支払い方法：クーポン（お支払いはありません）');
   } else {
     lines.push('お支払い方法：BOOTH（ご注文済み）');
     lines.push('BOOTHの注文番号：' + String(o.orderId || '').trim());

@@ -493,7 +493,9 @@ function createEditor(prefix){
   }
   function draw(){
     if(!img)return;
+    updateMinZoom();
     ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,canvas.width,canvas.height);   // 写真がない部分は白（書き出しと同じ）
     const s=scaleBase*view.scale;
     ctx.drawImage(img, view.x, view.y, img.width*s, img.height*s);
     if(!isBadge()) drawBleedOverlay();
@@ -516,6 +518,16 @@ function createEditor(prefix){
     ctx.fillStyle='rgba(255,255,255,.9)';
     ctx.fillText('点線の外は印刷されません', W/2, iy/2);
     ctx.restore();
+  }
+  /* スライダーの最小値：写真全体が点線の内側（缶バッジは枠の内側）に収まる大きさまで小さくできるようにする */
+  function updateMinZoom(){
+    if(!img||!canvas.width)return;
+    let iw=canvas.width, ih=canvas.height;
+    if(!isBadge()){ const v=visibleInset(); iw*=1-2*v.fx; ih*=1-2*v.fy; }
+    const fit=Math.min(iw/img.width, ih/img.height)/scaleBase;
+    let min=Math.min(1, Math.floor(fit*100)/100);
+    if(view.scale<min) min=view.scale;
+    zoom.min=String(min);
   }
   function centerImage(){
     const s=scaleBase*view.scale;
@@ -669,7 +681,7 @@ function createEditor(prefix){
           scaleBase=Math.max(canvas.width/img.width, canvas.height/img.height);
           view.scale=Number(st.scale)||1; zoom.value=view.scale;
           view.x=(Number(st.rx)||0)*canvas.width; view.y=(Number(st.ry)||0)*canvas.height;
-          draw(); resolve(true);
+          draw(); zoom.value=view.scale; resolve(true);   // 最小値を下げたあとで値を入れ直す
         };
         im.onerror=()=>resolve(false);
         im.src=ev.target.result;

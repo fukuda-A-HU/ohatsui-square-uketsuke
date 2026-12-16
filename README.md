@@ -3,47 +3,120 @@
 [ohatsui-uketsuke](https://github.com/fukuda-A-HU/ohatsui-uketsuke) をもとに、Square でのカード決済を追加した版です。
 キーホルダー／缶バッジ／ステッカーの画像をトリミングして登録し、その場で支払いまで済ませられます。
 
+**Cloudflare Workers（D1・R2）で動きます。** 以前の GitHub Pages ＋ Google Apps Script 版（`gas/`）は、切り替え後しばらく予備として残しています。
+
 - **公開期間**：2026-12-10 〜 2026-12-19 18:00（日本時間）— VketReal 2026 Winter（新宿）12/19 出展用
   - **事前受付**（〜12/19 10:00 開場まで）：クレジットカード払いのみ。メールアドレスか X アカウントのどちらかが必須。前日までに印刷して当日ブースで渡す
   - **当日受付**（10:00〜18:00）：カード・現金・BOOTH。連絡先は任意
-- **入口パスワード**：GitHub Secrets の `PAGE_PASSWORD` と GAS の `ACCESS_PASSWORD`（同じ値）
+- **入口パスワード**：Worker の秘密 `ACCESS_PASSWORD`
+- **URL**：https://print-form.a-kun-xr.com/
 
 ## 支払い方法
 
 | 方法 | 動き |
 | --- | --- |
-| クレジットカード | Square Web Payments SDK でカードをトークン化 → GAS が Square Payments API で決済 → 成功したら画像を保存 |
-| 現金（会場） | 決済はせず「未収」として記録。完了画面の**受付番号**を会場で伝えて支払う |
+| クレジットカード | Square Web Payments SDK でカードをトークン化 → Worker が Square Payments API で決済 → 失敗したら画像を消す |
+| 現金（会場） | 決済はせず「未収」として記録。完了画面の**受付番号**を会場で伝えて支払う（印刷アプリで Square に現金として記録） |
 | BOOTH注文済み | BOOTH の注文番号を入力（決済なし） |
 
-金額は `gas/コード.gs` の `PRICES` で決まります（ブラウザ側の金額は使いません）。
+金額は `worker/config.js` の `PRICES` で決まります（ブラウザ側の金額は使いません）。
 
-## 守り方（何がどこで効いているか）
+## 商品と画像
+
+| 商品 | 画像 | 金額 |
+| --- | --- | --- |
+| キーホルダー | 表・裏の2枚 | `PRICES` の額 |
+| ステッカー | 1〜`MAX_QUANTITY` 枚（枚数を選ぶ） | 1枚あたりの額 × 枚数 |
+| 写真入れ替え（キーホルダーの写真入れ替え） | 1〜`MAX_QUANTITY` 枚（枚数を選ぶ） | 1枚あたりの額 × 枚数 |
+
+フチあり／フチなしは**画像1枚ごと**に選びます（キーホルダーは表と裏で別々）。
+枚数を選べる商品は `MULTI_PRODUCTS`、上限は `MAX_QUANTITY`（どちらも `worker/config.js`）。
+記録は `orders.images`（JSON：`[{ id, label, mode }]`）と `orders.quantity`。`border_mode` には全体のまとめ（全部同じならその値、違えば「表：フチあり／裏：フチなし」）を入れます。
+
+## 守り方
 
 | 仕組み | 場所 | 効き方 |
 | --- | --- | --- |
-| パスワード入口 | `gate.html` + `scripts/build.mjs` | 公開ページは `index.html` を AES-GCM で暗号化したもの。パスワードを入れないと中身が表示されない |
-| パスワード照合 | GAS `checkPassword_` | GAS 側でもパスワードを照合。合わない送信・決済は受け付けない |
-| 公開期間 | GAS `OPEN_FROM` / `OPEN_UNTIL` | 期間外の送信・決済は GAS が拒否（ここが本命の締め切り） |
-| 事前受付の制限 | GAS `PREORDER_UNTIL` | この時刻までは、カード以外の支払いと、メール・X アカウントが両方空の送信を GAS が拒否。ページ側も現金・BOOTH を隠す |
-| 公開期間 | 入口ページ | 期限を過ぎると「受付終了」を表示 |
-| 公開期間 | GitHub Actions の schedule | 12/19 18:05・18:30 JST にサイトを「受付終了」ページへ差し替え |
+| パスワード入口 | `gate.html` → `POST /api {action:'page'}` | パスワードが合ったときだけ、サーバーがフォーム本体（`index.html`）を返す |
+| パスワード照合 | `worker/index.js` | 送信・決済のたびにサーバーでも照合 |
+| 公開期間 | `worker/config.js` の `OPEN_FROM` / `OPEN_UNTIL` | 期間外の送信・決済は拒否。期限後は `/` が終了ページ（`closed.html`）になる |
+| 事前受付の制限 | `PREORDER_UNTIL` | この時刻までは、カード以外の支払いと、メール・X アカウントが両方空の送信を拒否 |
+| 管理 API・Gmail 接続 | `ADMIN_PASSWORD` | 印刷アプリと `/gmail` だけが使う |
+| クーポン | secret `COUPON_CODES`（カンマか改行区切り） | 合うコードを入れた注文は Square を通さず 0 円で記録（支払い方法「クーポン（無料）」）。未設定ならどのコードも通らない |
 
 > このリポジトリは Public なので、`index.html` のソース自体は GitHub 上で読めます（秘密情報は入っていません）。
-> Square のアクセストークンは GAS の Script Properties にだけ置き、リポジトリには入れません。
+> Square のアクセストークンなどの秘密は Worker の secret にだけ置きます。
 
 ## ファイル構成
 
 - `index.html` — 受付フォーム本体（商品選択・トリミング・支払い方法・送信）
-- `gate.html` — パスワード入口のテンプレート（ビルド時に暗号化した本体が埋め込まれる）
+- `gate.html` — パスワード入口
 - `closed.html` — 期限後に出す終了ページ
-- `scripts/build.mjs` — `site/` を組み立てる（期間内は暗号化入口、期間外は終了ページ）
-- `gas/コード.gs` — 受け取り＋Square決済の Google Apps Script（手順は `gas/README.md`）
+- `worker/` — サーバー（`index.js` 受付・管理 API、`square.js` 決済、`mail.js` 受付完了メールと `/gmail`、`config.js` 期間・価格）
+- `migrations/` — D1 の表（`orders` が注文の記録。`id` が印刷アプリの row）。**列を足したときは、デプロイの前に `npm run db:migrate`**（先にデプロイすると、注文は通るのに記録に失敗する）
+- `gas/` — 以前の Google Apps Script 版（予備。福岡の記録はそちらのスプレッドシートに残っている）
 
-## セットアップ
+## 印刷アプリ用の管理 API
 
-1. `gas/README.md` の手順で GAS をデプロイし、Script Properties に Square の情報とパスワードを入れる
-2. 発行された `/exec` URL を `index.html` の `ENDPOINT_URL` に貼って main に push
-3. GitHub Actions が `site/` をビルドして Pages に公開する
+`POST /api` に `{ action, adminPassword, ... }`。GAS 版と同じ形で返すので、印刷アプリは接続先の URL を変えるだけで使えます。
 
-ローカル確認：`PAGE_PASSWORD=xxxx node scripts/build.mjs` で `site/` ができる。
+- `admin_list` … 受付一覧（このサーバーに来た注文だけ。福岡の注文は出ない）。支払い済みかは Square の受付番号（reference_id）で照合。
+  注文ごとに `images`（印刷する順の `[{ fileId, label, mode }]`。`label` は「表」「裏」「1枚目」…、`mode` は「フチあり」「フチなし」）と `quantity` を返す。
+  `frontId` / `backId` / `mode` は以前の印刷アプリ向けに残してある
+- `admin_image` … `fileId`（R2 のキー。キーホルダーは `受付番号-F` / `受付番号-B`、枚数を選べる商品は `受付番号-1` `受付番号-2` …）の画像を base64 で返す
+- `admin_payment` … 現金の受け取りを Square に記録（`row`・`receiptNo`・`paid: true`）
+- `admin_refund` … Square の支払いを返金（残りの全額）
+
+## セットアップ（Cloudflare）
+
+1. D1 と R2 を作る：
+   ```
+   npx wrangler d1 create print-form          # 出てきた database_id を wrangler.jsonc に入れる
+   npx wrangler r2 bucket create print-form-images
+   npm run db:migrate
+   ```
+2. 秘密を入れる（値は本人が入力する）：
+   ```
+   cf workers secrets update ACCESS_PASSWORD --worker print-form      # 受付ページのパスワード
+   cf workers secrets update ADMIN_PASSWORD --worker print-form       # 印刷アプリ・/gmail 用（受付ページとは別の値）
+   cf workers secrets update SQUARE_ACCESS_TOKEN --worker print-form          # Square 本番のアクセストークン
+   cf workers secrets update SQUARE_SANDBOX_ACCESS_TOKEN --worker print-form  # Square sandbox のアクセストークン（sandbox で試すときだけ）
+   cf workers secrets update GMAIL_CLIENT_ID --worker print-form      # 下の「受付完了メール」
+   cf workers secrets update GMAIL_CLIENT_SECRET --worker print-form
+   cf workers secrets update COUPON_CODES --worker print-form         # クーポンコード（任意。消せばクーポンは使えなくなる）
+   ```
+3. `npx wrangler deploy`
+
+### 受付完了メール（Gmail）
+
+Google Cloud で OAuth クライアントを作り、送信元にする Google アカウントをつなぎます。
+
+1. Google Cloud コンソールでプロジェクトを作り、**Gmail API** を有効にする
+2. OAuth 同意画面：外部、テストユーザーに送信元のアカウントを追加
+   （「テスト」のままだとつないでから 7 日で切れるので、切れたら `/gmail` でつなぎ直す）
+3. 認証情報 → OAuth クライアント ID（ウェブアプリケーション）。承認済みのリダイレクト URI に
+   `https://print-form.a-kun-xr.com/gmail/callback`
+4. クライアント ID とシークレットを `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` に入れる
+5. `https://<ドメイン>/gmail` を開き、管理用パスワードを入れて「Gmail をつなぐ」→「見本を自分に送る」で確認
+
+つないでいないときはメールを送りません（注文は受け付けます）。
+
+## 初回デプロイ（GitHub Pages からの切り替え）
+
+1. secret を入れる（`cf workers secrets update 名前 --worker print-form`。Worker を名前で指定するので別の Worker に入らない）
+2. Cloudflare DNS の `print-form` の CNAME（旧 GitHub Pages 向け）を消す
+3. `npx wrangler deploy`（routes は `print-form.a-kun-xr.com`）
+4. 印刷アプリの接続先は既定で `https://print-form.a-kun-xr.com/api`
+
+### Square の本番と sandbox
+
+`wrangler.jsonc` の `SQUARE_ENV`（`production` / `sandbox`）だけで切り替わります（アプリID・ロケーションID・API と決済画面の接続先・使うトークン）。
+トークンは2つとも secret に入れておけば、切り替えのたびに入れ直す必要はありません。変えたら `npx wrangler deploy`。
+
+## ローカルで試す
+
+`.dev.vars`（コミットしない）に `ACCESS_PASSWORD` `ADMIN_PASSWORD` などを入れて：
+```
+npx wrangler d1 migrations apply print-form --local
+npx wrangler dev
+```

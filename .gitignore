@@ -9,3 +9,7 @@
 node_modules/
 site/
 .claude/
+
+# Cloudflare Workers
+.wrangler/
+.dev.vars

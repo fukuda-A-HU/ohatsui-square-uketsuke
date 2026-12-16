@@ -93,3 +93,63 @@ export function randomToken(n = 24) {
   crypto.getRandomValues(a);
   return Buffer.from(a).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+
+const BORDER_MODES = ['フチあり', 'フチなし'];
+
+/**
+ * 送られてきた画像を、保存する形のリストにする。1枚ごとにフチあり／フチなしを持つ。
+ *   キーホルダー … 表・裏の2枚（suffix F / B）
+ *   枚数を選べる商品 … 1〜maxQuantity 枚（suffix 1, 2, …）
+ *   缶バッジ … 1枚（suffix F。フチの指定なし）
+ * 以前の形（imageFront / imageBack / borderMode）も受け付ける。
+ * 返り値は { images: [{ suffix, label, mode, type, bytes }] } か { error }
+ */
+export function collectImages(data, productType, { multi, maxQuantity, maxBytes }) {
+  let list = Array.isArray(data.images) ? data.images : null;
+  if (!list) {
+    list = [data.imageFront, data.imageBack].filter(Boolean).map((d) => ({ data: d, mode: data.borderMode }));
+  }
+  const isBadge = productType === '缶バッジ';
+  const isKeychain = productType === 'キーホルダー';
+  if (isKeychain && list.length !== 2) return { error: '表面・裏面の画像がそろっていません' };
+  if (isBadge && list.length !== 1) return { error: '画像がありません' };
+  if (multi) {
+    if (list.length < 1) return { error: '画像がありません' };
+    if (list.length > maxQuantity) return { error: '一度に注文できるのは ' + maxQuantity + ' 枚までです' };
+  }
+  const images = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i] || {};
+    const img = decodeDataUrl(item.data);
+    const label = isKeychain ? (i === 0 ? '表' : '裏') : (multi ? (i + 1) + '枚目' : '');
+    if (!img) return { error: (label ? label + 'の' : '') + '画像が読み取れません' };
+    if (img.bytes.length > maxBytes) return { error: (label ? label + 'の' : '') + '画像が大きすぎます' };
+    const mode = isBadge ? '缶バッジ' : (BORDER_MODES.includes(item.mode) ? item.mode : '未指定');
+    images.push({ suffix: isKeychain ? (i === 0 ? 'F' : 'B') : (multi ? String(i + 1) : 'F'), label, mode, type: img.type, bytes: img.bytes });
+  }
+  return { images };
+}
+
+/** フチの指定を1行にまとめる。全部同じならその値、違えば「表：フチあり／裏：フチなし」 */
+export function summarizeModes(images) {
+  const modes = [...new Set(images.map((im) => im.mode))];
+  if (modes.length <= 1) return modes[0] || '';
+  return images.map((im) => im.label + '：' + im.mode).join('／');
+}
+
+/**
+ * 記録（orders の1行）から、印刷アプリに渡す画像のリスト [{ fileId, label, mode }] を作る。
+ * images 列が空の古い記録は front_id / back_id / border_mode から組み立てる
+ */
+export function orderImages(row) {
+  try {
+    const list = JSON.parse(row.images || '[]');
+    if (Array.isArray(list) && list.length) {
+      return list.map((im) => ({ fileId: String(im.id || ''), label: String(im.label || ''), mode: String(im.mode || '') }));
+    }
+  } catch (e) { /* 下の古い形にする */ }
+  const out = [];
+  if (row.front_id) out.push({ fileId: row.front_id, label: row.back_id ? '表' : '', mode: row.border_mode || '' });
+  if (row.back_id) out.push({ fileId: row.back_id, label: '裏', mode: row.border_mode || '' });
+  return out;
+}

@@ -18,10 +18,10 @@ import formHtml from '../index.html';
 import closedHtml from '../closed.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
-  IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS,
+  IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
 } from './config.js';
 import {
-  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, decodeDataUrl, toBase64,
+  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, toBase64, collectImages, summarizeModes, orderImages,
 } from './lib.js';
 import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
@@ -94,6 +94,8 @@ function publicConfig(env) {
   return {
     status: 'ok',
     prices: PRICES,
+    multiProducts: MULTI_PRODUCTS,
+    maxQuantity: MAX_QUANTITY,
     openUntil: OPEN_UNTIL.toISOString(),
     phase: currentPhase(),
     preorderUntil: PREORDER_UNTIL.toISOString(),
@@ -117,10 +119,9 @@ function couponMatches(env, input) {
 }
 
 async function handleSubmit(data, env) {
-  const productType = (data.productType === '缶バッジ' || data.productType === 'ステッカー') ? data.productType : 'キーホルダー';
+  const productType = Object.keys(PRICES).includes(data.productType) ? data.productType : 'キーホルダー';
   if (isHidden(productType)) return { status: 'error', message: 'この商品はいま受け付けていません' };
-  const isBadge = productType === '缶バッジ';
-  const needsBack = productType === 'キーホルダー'; // 裏面があるのはキーホルダーだけ
+  const multi = MULTI_PRODUCTS.includes(productType); // 枚数を選べる商品
   const method = ['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '';
   if (!method) return { status: 'error', message: '支払い方法を選んでください' };
 
@@ -142,28 +143,37 @@ async function handleSubmit(data, env) {
   if (method === 'booth' && !String(data.orderId || '').trim()) return { status: 'error', message: 'BOOTHの注文番号を入力してください' };
   if (method === 'card' && !data.sourceId) return { status: 'error', message: 'カード情報が読み取れませんでした' };
 
-  const mode = isBadge ? '缶バッジ' : ((data.borderMode === 'フチあり' || data.borderMode === 'フチなし') ? data.borderMode : '未指定');
-  const amount = method === 'coupon' ? 0 : PRICES[productType];
+  // 画像（1枚ごとにフチあり／フチなし）。枚数ぶんの金額になる
+  const collected = collectImages(data, productType, { multi, maxQuantity: MAX_QUANTITY, maxBytes: IMAGE_MAX_BYTES });
+  if (collected.error) return { status: 'error', message: collected.error };
+  const quantity = collected.images.length;
+  if (multi && data.quantity != null && Number(data.quantity) !== quantity) {
+    return { status: 'error', message: '枚数と画像の数が合っていません。ページを読み込み直してもう一度お試しください' };
+  }
+  const mode = summarizeModes(collected.images);
+  const total = PRICES[productType] * (multi ? quantity : 1);
+  const amount = method === 'coupon' ? 0 : total;
   const receiptNo = newReceiptNo();
   const name = String(data.name || '').slice(0, 100);
   const orderId = String(data.orderId || '').slice(0, 100);
   const note = String(data.note || '').slice(0, 2000);
 
   // 1) 画像を先に保存（決済が失敗したら消す）
-  const front = decodeDataUrl(data.imageFront);
-  const back = needsBack ? decodeDataUrl(data.imageBack) : null;
-  if (!front || (needsBack && !back)) {
-    return { status: 'error', message: needsBack ? '表面・裏面の画像がそろっていません' : '画像がありません' };
+  const images = collected.images.map((im) => ({ ...im, id: receiptNo + '-' + im.suffix }));
+  const removeImages = () => env.IMAGES.delete(images.map((im) => im.id)).catch(() => {});
+  try {
+    for (const im of images) {
+      await env.IMAGES.put(im.id, im.bytes, {
+        httpMetadata: { contentType: im.type },
+        customMetadata: { receiptNo, name, mode: im.mode, productType, side: im.label },
+      });
+    }
+  } catch (e) {
+    await removeImages();
+    throw e;
   }
-  if (front.bytes.length > IMAGE_MAX_BYTES || (back && back.bytes.length > IMAGE_MAX_BYTES)) {
-    return { status: 'error', message: '画像が大きすぎます' };
-  }
-  const meta = { receiptNo, name, mode, productType };
-  const frontId = receiptNo + '-F';
-  const backId = back ? receiptNo + '-B' : '';
-  await env.IMAGES.put(frontId, front.bytes, { httpMetadata: { contentType: front.type }, customMetadata: { ...meta, side: '表' } });
-  if (back) await env.IMAGES.put(backId, back.bytes, { httpMetadata: { contentType: back.type }, customMetadata: { ...meta, side: '裏' } });
-  const removeImages = () => env.IMAGES.delete([frontId, backId].filter(Boolean)).catch(() => {});
+  const frontId = images[0].id;
+  const backId = productType === 'キーホルダー' ? images[1].id : '';
 
   // 2) カード払いなら Square で決済
   let payment = null;
@@ -173,7 +183,7 @@ async function handleSubmit(data, env) {
       idempotencyKey: String(data.idempotencyKey || crypto.randomUUID()).slice(0, 45),
       amount,
       referenceId: receiptNo,
-      note: productType + ' / ' + name + ' / 受付番号 ' + receiptNo + ' / ' + PHASE_LABELS[phase],
+      note: productType + (multi ? ' ×' + quantity : '') + ' / ' + name + ' / 受付番号 ' + receiptNo + ' / ' + PHASE_LABELS[phase],
       email,
     });
     if (!result.ok) {
@@ -187,6 +197,7 @@ async function handleSubmit(data, env) {
   const rec = {
     created_at: new Date().toISOString(), event: EVENT_NAME, receipt_no: receiptNo, name, booth_order: orderId,
     email, note, front_id: frontId, back_id: backId, border_mode: mode, product_type: productType,
+    quantity, images: JSON.stringify(images.map((im) => ({ id: im.id, label: im.label, mode: im.mode }))),
     payment_method: PAYMENT_LABELS[method], amount: method === 'booth' ? null : amount,
     square_payment_id: payment ? payment.id : '',
     payment_status: payment ? payment.status : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : '')),
@@ -209,7 +220,7 @@ async function handleSubmit(data, env) {
   if (isEmail(email)) {
     try {
       const mail = buildConfirmationMail({
-        name, receiptNo, productType, mode, method, amount, orderId,
+        name, receiptNo, productType, mode, quantity: multi ? quantity : 0, method, amount, orderId,
         receiptUrl: payment ? (payment.receipt_url || '') : '',
         note, phase,
       });
@@ -222,7 +233,7 @@ async function handleSubmit(data, env) {
   }
 
   return {
-    status: 'ok', mailSent, phase, receiptNo, paymentMethod: method,
+    status: 'ok', mailSent, phase, receiptNo, paymentMethod: method, quantity,
     amount: method === 'booth' ? 0 : amount,
     paymentStatus: payment ? payment.status : '',
     receiptUrl: payment ? (payment.receipt_url || '') : '',
@@ -230,7 +241,8 @@ async function handleSubmit(data, env) {
 }
 
 // ───────────── 印刷アプリ用の管理 API（GAS と同じ形） ─────────────
-// row は orders.id、frontId/backId は R2 のキー
+// row は orders.id。images は印刷する画像のリスト [{ fileId（R2 のキー）, label, mode }]。
+// frontId / backId / mode は以前の印刷アプリ向けに残してある
 
 async function handleAdmin(data, env) {
   if (!env.ADMIN_PASSWORD || !sameText(data.adminPassword, env.ADMIN_PASSWORD)) {
@@ -253,6 +265,7 @@ async function adminList(env) {
     row: r.id, at: r.created_at, receiptNo: r.receipt_no, name: r.name, note: r.note,
     productType: r.product_type, mode: r.border_mode, payment: r.payment_method, amount: Number(r.amount) || 0,
     paymentStatus: r.payment_status, frontId: r.front_id, backId: r.back_id,
+    images: orderImages(r), quantity: Number(r.quantity) || 1,
     xAccount: r.x_account, phase: r.phase, event: r.event,
   }));
   // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み
@@ -269,7 +282,7 @@ async function adminList(env) {
 
 /** 受付の画像だけを base64 で返す */
 async function adminImage(env, fileId) {
-  if (!/^\d{6}-[0-9A-F]{4}-[FB]$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
+  if (!/^\d{6}-[0-9A-F]{4}-([FB]|\d{1,2})$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
   const obj = await env.IMAGES.get(fileId);
   if (!obj) return { status: 'error', message: '画像が見つかりません' };
   const bytes = new Uint8Array(await obj.arrayBuffer());

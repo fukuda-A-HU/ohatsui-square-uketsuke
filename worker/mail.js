@@ -61,7 +61,8 @@ export async function sendMail(env, to, subject, body) {
 /** 受付完了メールの件名と本文（プレーンテキスト） */
 export function buildConfirmationMail(o) {
   const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
-  const product = o.productType === '缶バッジ' ? '缶バッジ' : o.productType + '（' + o.mode + '）';
+  const names = { '写真入れ替え': 'キーホルダーの写真入れ替え' };
+  const product = (names[o.productType] || o.productType) + (o.quantity ? ' ' + o.quantity + '枚' : '');
   const lines = [
     String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',
     '',
@@ -71,6 +72,7 @@ export function buildConfirmationMail(o) {
     '受付番号：' + o.receiptNo,
     '商品：' + product,
   ];
+  if (o.productType !== '缶バッジ' && o.mode) lines.push('仕上げ：' + o.mode);
   if (o.method === 'card') {
     lines.push('お支払い方法：クレジットカード');
     lines.push('お支払い金額：' + yen(o.amount) + '（お支払い済み）');

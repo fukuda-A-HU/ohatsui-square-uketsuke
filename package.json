@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node --test test/",
+    "test": "node --test",
     "db:migrate": "wrangler d1 migrations apply print-form --remote",
     "deploy": "wrangler deploy"
   },

@@ -21,6 +21,18 @@
 
 金額は `worker/config.js` の `PRICES` で決まります（ブラウザ側の金額は使いません）。
 
+## 商品と画像
+
+| 商品 | 画像 | 金額 |
+| --- | --- | --- |
+| キーホルダー | 表・裏の2枚 | `PRICES` の額 |
+| ステッカー | 1〜`MAX_QUANTITY` 枚（枚数を選ぶ） | 1枚あたりの額 × 枚数 |
+| 写真入れ替え（キーホルダーの写真入れ替え） | 1〜`MAX_QUANTITY` 枚（枚数を選ぶ） | 1枚あたりの額 × 枚数 |
+
+フチあり／フチなしは**画像1枚ごと**に選びます（キーホルダーは表と裏で別々）。
+枚数を選べる商品は `MULTI_PRODUCTS`、上限は `MAX_QUANTITY`（どちらも `worker/config.js`）。
+記録は `orders.images`（JSON：`[{ id, label, mode }]`）と `orders.quantity`。`border_mode` には全体のまとめ（全部同じならその値、違えば「表：フチあり／裏：フチなし」）を入れます。
+
 ## 守り方
 
 | 仕組み | 場所 | 効き方 |
@@ -41,15 +53,17 @@
 - `gate.html` — パスワード入口
 - `closed.html` — 期限後に出す終了ページ
 - `worker/` — サーバー（`index.js` 受付・管理 API、`square.js` 決済、`mail.js` 受付完了メールと `/gmail`、`config.js` 期間・価格）
-- `migrations/` — D1 の表（`orders` が注文の記録。`id` が印刷アプリの row）
+- `migrations/` — D1 の表（`orders` が注文の記録。`id` が印刷アプリの row）。**列を足したときは、デプロイの前に `npm run db:migrate`**（先にデプロイすると、注文は通るのに記録に失敗する）
 - `gas/` — 以前の Google Apps Script 版（予備。福岡の記録はそちらのスプレッドシートに残っている）
 
 ## 印刷アプリ用の管理 API
 
 `POST /api` に `{ action, adminPassword, ... }`。GAS 版と同じ形で返すので、印刷アプリは接続先の URL を変えるだけで使えます。
 
-- `admin_list` … 受付一覧（このサーバーに来た注文だけ。福岡の注文は出ない）。支払い済みかは Square の受付番号（reference_id）で照合
-- `admin_image` … `fileId`（R2 のキー。`受付番号-F` / `受付番号-B`）の画像を base64 で返す
+- `admin_list` … 受付一覧（このサーバーに来た注文だけ。福岡の注文は出ない）。支払い済みかは Square の受付番号（reference_id）で照合。
+  注文ごとに `images`（印刷する順の `[{ fileId, label, mode }]`。`label` は「表」「裏」「1枚目」…、`mode` は「フチあり」「フチなし」）と `quantity` を返す。
+  `frontId` / `backId` / `mode` は以前の印刷アプリ向けに残してある
+- `admin_image` … `fileId`（R2 のキー。キーホルダーは `受付番号-F` / `受付番号-B`、枚数を選べる商品は `受付番号-1` `受付番号-2` …）の画像を base64 で返す
 - `admin_payment` … 現金の受け取りを Square に記録（`row`・`receiptNo`・`paid: true`）
 - `admin_refund` … Square の支払いを返金（残りの全額）
 

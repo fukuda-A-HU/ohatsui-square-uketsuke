@@ -23,7 +23,10 @@
   "vars": {
     // Square：'production'（本番）か 'sandbox'（テスト）。これだけで切り替わる
     // （アプリID・ロケーションID・API と決済画面の接続先・トークン。トークンは本番 SQUARE_ACCESS_TOKEN、sandbox SQUARE_SANDBOX_ACCESS_TOKEN）
-    "SQUARE_ENV": "production"
+    "SQUARE_ENV": "production",
+    // 受付完了メールの差出人。つないだ Gmail の「他のメールアドレスを追加」で確認済みのアドレスにする
+    // （空にすると、つないだアカウントから送る）
+    "MAIL_FROM": "a-kun@vsnap.jp"
   },
   // 先に Cloudflare DNS の print-form の CNAME（旧 GitHub Pages 向け）を消してからデプロイする
   "routes": [

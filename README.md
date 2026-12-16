@@ -98,6 +98,7 @@ Google Cloud で OAuth クライアントを作り、送信元にする Google �
    `https://print-form.a-kun-xr.com/gmail/callback`
 4. クライアント ID とシークレットを `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` に入れる
 5. `https://<ドメイン>/gmail` を開き、管理用パスワードを入れて「Gmail をつなぐ」→「見本を自分に送る」で確認
+6. 差出人をつないだアカウントと別のアドレスにするときは、Gmail の設定「他のメールアドレスを追加」でそのアドレスを確認してから、`wrangler.jsonc` の `MAIL_FROM` に入れる（空ならつないだアカウントから送る）
 
 つないでいないときはメールを送りません（注文は受け付けます）。
 

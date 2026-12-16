@@ -19,6 +19,14 @@ export async function mailAccount(env) {
   return getSetting(env, 'gmail_email');
 }
 
+// 差出人のアドレス。MAIL_FROM があればそれ、なければつないだアカウント。
+// MAIL_FROM は、つないだ Gmail の「他のメールアドレスを追加」で確認済みのアドレスにする
+// （確認していないアドレスだと、Gmail が差出人をつないだアカウントに書き換える）
+export async function fromAddress(env) {
+  const alias = String(env.MAIL_FROM || '').trim();
+  return alias || mailAccount(env);
+}
+
 async function accessToken(env) {
   if (cachedToken && cachedToken.exp > Date.now() + 60000) return cachedToken.token;
   const refresh = await getSetting(env, 'gmail_refresh_token');
@@ -38,8 +46,8 @@ async function accessToken(env) {
 }
 
 export async function sendMail(env, to, subject, body) {
-  const from = await mailAccount(env);
-  if (!from) throw new Error('Gmail がつながっていません');
+  if (!await mailAccount(env)) throw new Error('Gmail がつながっていません');
+  const from = await fromAddress(env);
   const raw = [
     'From: ' + mimeWord(MAIL_FROM_NAME) + ' <' + from + '>',
     'To: ' + to,
@@ -144,7 +152,7 @@ export async function gmailPage(request, env, url) {
     await setSetting(env, 'gmail_refresh_token', d.refresh_token);
     await setSetting(env, 'gmail_email', email);
     cachedToken = null;
-    return page('Gmail', `<h1>Gmail をつなぎました</h1><p>受付完了メールは <b>${escapeHtml(email)}</b> から送ります。</p><p><a href="/gmail">戻る</a></p>`);
+    return page('Gmail', `<h1>Gmail をつなぎました</h1><p>受付完了メールは <b>${escapeHtml(await fromAddress(env))}</b> から送ります。</p><p><a href="/gmail">戻る</a></p>`);
   }
 
   if (request.method === 'POST') {
@@ -175,8 +183,10 @@ export async function gmailPage(request, env, url) {
   }
 
   const me = await mailAccount(env);
+  const from = me ? await fromAddress(env) : '';
+  const via = me && from !== me ? '（つないだアカウントは ' + escapeHtml(me) + '）' : '';
   return page('Gmail', `<h1>受付完了メールの送信元</h1>
-<p>${me ? 'いまは <b>' + escapeHtml(me) + '</b> から送っています。' : 'まだ Gmail がつながっていません（メールは送られません）。'}</p>
+<p>${me ? 'いまは <b>' + escapeHtml(from) + '</b> から送っています' + via + '。' : 'まだ Gmail がつながっていません（メールは送られません）。'}</p>
 <form method="post"><input type="password" name="adminPassword" placeholder="管理用パスワード" required autocomplete="current-password">
 <button name="op" value="connect">${me ? 'Gmail をつなぎ直す' : 'Gmail をつなぐ'}</button>
 ${me ? '<button class="sub" name="op" value="test">見本を自分に送る</button>' : ''}</form>`);

@@ -120,7 +120,6 @@
   .phase-banner{background:#eef7fb;border:2px solid var(--accent2);border-radius:12px;padding:12px 14px;
     font-size:13.5px;margin-bottom:16px;}
   .phase-banner b{color:var(--accent2);}
-  .req-or{color:var(--accent);font-size:12px;font-weight:700;}
   #boothPayWrap{background:#f9fafb;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;
     font-size:13.5px;line-height:1.6;}
   #boothPayWrap p{margin:0 0 6px;}
@@ -145,8 +144,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1 id="pageTitle">A-kun Factory キーホルダー 受付フォーム</h1>
-    <p id="pageLead">キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください</p>
+    <h1>A-kun Factory 受付フォーム</h1>
   </header>
 
   <div id="phaseBanner" class="phase-banner" style="display:none;"></div>
@@ -161,15 +159,15 @@
     <p class="side-title">商品タイプ</p>
     <div class="modes">
       <label data-product="キーホルダー"><input type="radio" name="productType" value="キーホルダー" checked>
-        <span>キーホルダー<small>両面・縦向き 54×72mm</small></span></label>
+        <span>キーホルダー</span></label>
       <label data-product="缶バッジ"><input type="radio" name="productType" value="缶バッジ">
-        <span>缶バッジ<small>片面・円形 Ø58mm</small></span></label>
+        <span>缶バッジ</span></label>
       <label data-product="ステッカー"><input type="radio" name="productType" value="ステッカー">
-        <span>ステッカー<small>片面・縦向き 54×72mm。枚数を選べます</small></span></label>
+        <span>ステッカー</span></label>
       <label data-product="写真入れ替え"><input type="radio" name="productType" value="写真入れ替え">
-        <span>キーホルダーの写真入れ替え<small>お持ちのキーホルダーに入れる写真（54×72mm）。枚数を選べます</small></span></label>
+        <span>キーホルダーの写真入れ替え</span></label>
       <label data-product="むにゅっとキーホルダー"><input type="radio" name="productType" value="むにゅっとキーホルダー">
-        <span>（ゆるくる工房）むにゅっとキーホルダー<small>片面・横向き。お支払いはBOOTHで行います。</small></span></label>
+        <span>（ゆるくる工房）むにゅっとキーホルダー</span></label>
     </div>
   </div>
 
@@ -230,11 +228,9 @@
     <label>お名前・ハンドルネーム</label>
     <input type="text" id="buyerName" name="name" autocomplete="name" placeholder="例：あくん">
 
-    <label>メールアドレス <span class="contact-mark">（任意）</span></label>
-    <input type="email" id="email" name="email" autocomplete="email" placeholder="例：you@example.com">
-
-    <label>Xアカウント <span class="contact-mark">（任意）</span></label>
-    <input type="text" id="xAccount" name="x-account" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例：@akun">
+    <label>メールアドレス <span class="req">必須</span></label>
+    <input type="email" id="email" name="email" autocomplete="email" required placeholder="例：you@example.com">
+    <p class="field-note">ご入力のメールアドレスに、受付番号をお送りします。</p>
 
     <label>備考・ご要望（任意）</label>
     <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
@@ -446,8 +442,6 @@ function isWide(){ return productType === 'むにゅっとキーホルダー'; }
 function isNoBorder(){ return isBadge() || isWide(); }
 /* 切り抜き枠の形：'badge'（正方形）| 'wide'（横向き 4:3）| 'card'（縦向き 60×78mm） */
 function frameShape(){ return isBadge() ? 'badge' : (isWide() ? 'wide' : 'card'); }
-const PRODUCT_NAMES = { '写真入れ替え':'キーホルダーの写真入れ替え', 'むにゅっとキーホルダー':'（ゆるくる工房）むにゅっとキーホルダー' };
-function productName(){ return PRODUCT_NAMES[productType] || productType; }
 
 /* ----- 以降は編集不要 ----- */
 const statusEl=document.getElementById('status');
@@ -785,17 +779,9 @@ const editors=[];
 function imageCount(){ return isKeychain() ? 2 : (isMulti() ? quantity : 1); }
 function activeEditors(){ return editors.slice(0, imageCount()); }
 
-/* 商品・枚数に合わせて、見出し・カードの数・STEP 番号をそろえる */
+/* 商品・枚数に合わせて、カードの数・STEP 番号をそろえる（見出しは商品に関係なく固定） */
 function applyProductType(){
   const badge=isBadge(), keychain=isKeychain(), multi=isMulti();
-  document.getElementById('pageTitle').textContent = 'A-kun Factory '+productName()+' 受付フォーム';
-  document.getElementById('pageLead').innerHTML = badge
-    ? '缶バッジ用の画像をアップロードしてください（<b>片面・円形 Ø58mm</b>）'
-    : isWide() ? 'むにゅっとキーホルダー用の画像をアップロードしてください（<b>片面・横向き 400×300dp</b>）'
-    : (keychain ? 'キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください。フチあり・フチなしは面ごとに選べます'
-      : (productType==='写真入れ替え'
-        ? 'お持ちのキーホルダーに入れる写真をアップロードしてください（<b>縦向き 54×72mm</b>）。枚数を選べます'
-        : 'ステッカー用の画像をアップロードしてください（<b>縦向き 54×72mm</b>）。枚数を選べます'));
 
   document.getElementById('nfcCard').style.display = keychain ? 'block' : 'none';   // 電子タグはキーホルダーだけ
   document.getElementById('qtyCard').style.display = multi ? 'block' : 'none';
@@ -850,7 +836,7 @@ var accessPassword = (function(){ try{ return sessionStorage.getItem('gate_pw') 
 var appConfig = null;      // サーバーから受け取る公開設定（価格・SquareアプリID 等）
 var squareCard = null;     // Square Web Payments SDK のカード入力欄
 var paymentMethod = 'card';
-var isPreorder = false;    // 事前受付中（カードのみ・メールかXアカウント必須）。サーバーの config で決まる
+var isPreorder = false;    // 事前受付中（カードのみ）。サーバーの config で決まる
 const statusBox = statusEl;
 
 function yen(n){ return '¥' + Number(n).toLocaleString('ja-JP'); }
@@ -925,27 +911,14 @@ function loadScript(src){
   });
 }
 
-/* X アカウントを「@ユーザー名」にそろえる（サーバー側 normalizeXAccount と同じ規則）。形式が違えば空文字 */
-function normalizeXAccount(s){
-  let v=String(s||'').trim().replace(/^＠/,'@');
-  const m=v.match(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/@?([^\/?#\s]+)/i);
-  if(m) v=m[1];
-  v=v.replace(/^@/,'');
-  return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@'+v : '';
-}
-
 function fmtJst(iso){
   const d=new Date(iso);
   return d.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit'});
 }
 
-/* 事前受付中：現金・BOOTH を隠してカードのみ、メールか X アカウントを必須にする */
+/* 事前受付中：現金・BOOTH を隠してカードのみにする（メールアドレスはいつでも必須） */
 function applyPhase(){
   const banner=document.getElementById('phaseBanner');
-  document.querySelectorAll('.contact-mark').forEach(el=>{
-    el.className = isPreorder ? 'contact-mark req-or' : 'contact-mark';
-    el.textContent = isPreorder ? 'どちらか必須' : '（任意）';
-  });
   // いま受け付けない商品（事前受付中の当日限定の商品など）は選べないようにする。サーバーでも拒否する
   const unavailable = appConfig && Array.isArray(appConfig.unavailableProducts) ? appConfig.unavailableProducts : [];
   document.querySelectorAll('label[data-product]').forEach(l=>{
@@ -963,7 +936,7 @@ function applyPhase(){
   if(isPreorder){
     const until = appConfig && appConfig.preorderUntil ? fmtJst(appConfig.preorderUntil) : '';
     banner.innerHTML = '<b>ただいま事前受付中です</b>'+(until ? '（'+until+' まで）' : '')+'<br>'
-      + '事前受付は<b>クレジットカード払いのみ</b>です（むにゅっとキーホルダーはBOOTHでのお支払いです）。<b>メールアドレスかXアカウントのどちらか</b>をご入力ください。';
+      + '事前受付は<b>クレジットカード払いのみ</b>です（むにゅっとキーホルダーはBOOTHでのお支払いです）。';
     banner.style.display='block';
     if(paymentMethod!=='card'){
       paymentMethod='card';
@@ -1119,8 +1092,6 @@ submitBtn.addEventListener('click',async()=>{
   const name=document.getElementById('buyerName').value.trim();
   const orderId=method==='booth' ? document.getElementById('orderId').value.trim() : '';
   const email=document.getElementById('email').value.trim();
-  const xRaw=document.getElementById('xAccount').value.trim();
-  const xAccount=normalizeXAccount(xRaw);
   const picked=activeEditors();
   const missing=picked.find(ed=>!ed.hasImage());
   if(missing){
@@ -1129,10 +1100,9 @@ submitBtn.addEventListener('click',async()=>{
     return;
   }
   if(method==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
-  if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
-  if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
+  if(!email){alert('メールアドレスを入力してください');document.getElementById('email').focus();return;}
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
   if(isPreorder && method!=='card' && method!=='coupon' && method!=='booth_later'){alert('事前受付はクレジットカード払いのみです');return;}
-  if(isPreorder && !email && !xAccount){alert('事前受付では、メールアドレスかXアカウントのどちらかを入力してください');return;}
   if(!ENDPOINT_URL){alert('送信先が未設定です。管理者にお問い合わせください。');return;}
   if(method==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}
 
@@ -1143,7 +1113,7 @@ submitBtn.addEventListener('click',async()=>{
     // 画像は1枚ごとに仕上げ（フチあり／フチなし）を付けて送る。キーホルダーは [表, 裏] の順
     images: picked.map(ed=>({ data: ed.renderOutput(), mode: isNoBorder() ? '' : ed.mode() })),
     quantity: picked.length,
-    name, orderId, email, xAccount,
+    name, orderId, email,
     note: document.getElementById('note').value.trim(),
     submittedAt: new Date().toISOString()
   };

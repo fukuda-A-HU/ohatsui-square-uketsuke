@@ -22,7 +22,7 @@ import {
   PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS, BOOTH_PAY_PRODUCTS, boothItemUrl,
 } from './config.js';
 import {
-  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, toBase64, collectImages, summarizeModes, orderImages,
+  json, html, sameText, newReceiptNo, isEmail, toBase64, collectImages, summarizeModes, orderImages,
 } from './lib.js';
 import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
@@ -144,10 +144,9 @@ async function handleSubmit(data, env) {
   // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
   const phase = currentPhase();
   const email = String(data.email || '').trim();
-  if (email && !isEmail(email)) return { status: 'error', message: 'メールアドレスの形式が正しくありません' };
-  const xRaw = String(data.xAccount || '').trim();
-  const xAccount = normalizeXAccount(xRaw);
-  if (xRaw && !xAccount) return { status: 'error', message: 'Xアカウントの形式が正しくありません（例：@akun）' };
+  // 連絡先はメールアドレスだけで、いつでも必須（受付番号をメールで送るため）。X アカウントの欄はなくした
+  if (!email) return { status: 'error', code: 'email', message: 'メールアドレスを入力してください' };
+  if (!isEmail(email)) return { status: 'error', code: 'email', message: 'メールアドレスの形式が正しくありません' };
   // クーポンは決済なし（0円）。コードは secret COUPON_CODES にだけ置き、ここで照合する
   if (method === 'coupon' && !couponMatches(env, data.couponCode)) {
     return { status: 'error', code: 'coupon', message: 'クーポンコードが正しくありません' };
@@ -156,7 +155,6 @@ async function handleSubmit(data, env) {
     if (method !== 'card' && method !== 'coupon' && method !== 'booth_later') {
       return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
     }
-    if (!email && !xAccount) return { status: 'error', code: 'preorder', message: '事前受付では、メールアドレスかXアカウントのどちらかを入力してください' };
   }
   if (method === 'booth' && !String(data.orderId || '').trim()) return { status: 'error', message: 'BOOTHの注文番号を入力してください' };
   if (method === 'card' && !data.sourceId) return { status: 'error', message: 'カード情報が読み取れませんでした' };
@@ -223,7 +221,7 @@ async function handleSubmit(data, env) {
     payment_status: payment ? payment.status
       : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : (method === 'booth_later' ? '購入待ち' : ''))),
     square_receipt: payment ? (payment.receipt_url || '') : '',
-    x_account: xAccount, phase: PHASE_LABELS[phase],
+    x_account: '', phase: PHASE_LABELS[phase],
   };
   let orderRowId = null;
   try {

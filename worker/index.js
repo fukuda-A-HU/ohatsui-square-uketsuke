@@ -22,7 +22,7 @@ import {
   PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS, BOOTH_PAY_PRODUCTS, boothItemUrl,
 } from './config.js';
 import {
-  json, html, sameText, newReceiptNo, isEmail, toBase64, collectImages, summarizeModes, orderImages,
+  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, normalizeDiscord, toBase64, collectImages, summarizeModes, orderImages,
 } from './lib.js';
 import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
@@ -144,9 +144,16 @@ async function handleSubmit(data, env) {
   // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
   const phase = currentPhase();
   const email = String(data.email || '').trim();
-  // 連絡先はメールアドレスだけで、いつでも必須（受付番号をメールで送るため）。X アカウントの欄はなくした
+  // メールアドレスはいつでも必須（受付番号をメールで送るため）
   if (!email) return { status: 'error', code: 'email', message: 'メールアドレスを入力してください' };
   if (!isEmail(email)) return { status: 'error', code: 'email', message: 'メールアドレスの形式が正しくありません' };
+  // Discord と X アカウントは任意（メールが届かなかったときなどに DM で連絡する）
+  const xRaw = String(data.xAccount || '').trim();
+  const xAccount = normalizeXAccount(xRaw);
+  if (xRaw && !xAccount) return { status: 'error', code: 'contact', message: 'Xアカウントの形式が正しくありません（例：@akun）' };
+  const discordRaw = String(data.discord || '').trim();
+  const discord = normalizeDiscord(discordRaw);
+  if (discordRaw && !discord) return { status: 'error', code: 'contact', message: 'Discordのユーザー名の形式が正しくありません（例：akun_0123）' };
   // クーポンは決済なし（0円）。コードは secret COUPON_CODES にだけ置き、ここで照合する
   if (method === 'coupon' && !couponMatches(env, data.couponCode)) {
     return { status: 'error', code: 'coupon', message: 'クーポンコードが正しくありません' };
@@ -221,7 +228,7 @@ async function handleSubmit(data, env) {
     payment_status: payment ? payment.status
       : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : (method === 'booth_later' ? '購入待ち' : ''))),
     square_receipt: payment ? (payment.receipt_url || '') : '',
-    x_account: '', phase: PHASE_LABELS[phase],
+    x_account: xAccount, discord, phase: PHASE_LABELS[phase],
   };
   let orderRowId = null;
   try {
@@ -230,8 +237,22 @@ async function handleSubmit(data, env) {
       .bind(...cols.map((c) => rec[c])).run();
     orderRowId = r.meta.last_row_id;
   } catch (e) {
-    // 記録に失敗しても、Square とログ（Workers Logs）には残る
-    console.error('記録に失敗しました', JSON.stringify(rec), e && e.stack || e);
+    // マイグレーション 0004（discord 列）より前の D1 でも記録を落とさない：Discord は備考に入れて記録し直す
+    if (/discord/i.test(String(e && e.message || e))) {
+      try {
+        const { discord: d, ...rest } = rec;
+        if (d) rest.note = (rest.note ? rest.note + '\n' : '') + 'Discord: ' + d;
+        const cols = Object.keys(rest);
+        const r = await env.DB.prepare(`INSERT INTO orders (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+          .bind(...cols.map((c) => rest[c])).run();
+        orderRowId = r.meta.last_row_id;
+      } catch (e2) {
+        console.error('記録に失敗しました', JSON.stringify(rec), e2 && e2.stack || e2);
+      }
+    } else {
+      // 記録に失敗しても、Square とログ（Workers Logs）には残る
+      console.error('記録に失敗しました', JSON.stringify(rec), e && e.stack || e);
+    }
   }
 
   // 4) 受付完了メール（メールアドレスがあるときだけ。送れなくても注文は成功扱い）
@@ -286,7 +307,7 @@ async function adminList(env) {
     productType: r.product_type, mode: r.border_mode, payment: r.payment_method, amount: Number(r.amount) || 0,
     paymentStatus: r.payment_status, frontId: r.front_id, backId: r.back_id,
     images: orderImages(r), quantity: Number(r.quantity) || 1,
-    xAccount: r.x_account, phase: r.phase, event: r.event,
+    xAccount: r.x_account, discord: r.discord || '', phase: r.phase, event: r.event,
   }));
   // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み。
   // BOOTH（購入待ち）は BOOTH 側で確かめるので、ここでは確認できない（null）

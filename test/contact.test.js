@@ -1,4 +1,4 @@
-// 連絡先はメールアドレスだけで、いつでも必須。フォームのタイトルは商品に関係なく固定
+// 連絡先はメールアドレスが必須、X アカウントと Discord は任意。フォームのタイトルは商品に関係なく固定
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,6 +11,7 @@ export async function load(url, context, next) {
   return next(url, context);
 }`));
 const { default: worker } = await import('../worker/index.js');
+const { normalizeDiscord } = await import('../worker/lib.js');
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
@@ -31,10 +32,23 @@ test('商品選択の選択肢に説明文がない', () => {
   for (const l of labels) assert.ok(!l.includes('<small'), l);
 });
 
-test('連絡先はメールアドレスだけで必須。Xアカウントの欄はない', () => {
-  assert.ok(!html.includes('xAccount'));
+test('メールアドレスは必須、X アカウントと Discord は任意の欄', () => {
   assert.match(html, /id="email"[^>]*required/);
   assert.match(html, /ご入力のメールアドレスに、受付番号をお送りします。/);
+  assert.match(html, /<label>Xアカウント（任意）<\/label>\s*<input[^>]*id="xAccount"/);
+  assert.match(html, /<label>Discordのユーザー名（任意）<\/label>\s*<input[^>]*id="discord"/);
+  assert.ok(!/id="(xAccount|discord)"[^>]*required/.test(html));
+  assert.match(html, /メールが届かなかった場合などには、XかDiscordのDMでご連絡させていただきます。/);
+});
+
+test('Discord のユーザー名をそろえる', () => {
+  assert.equal(normalizeDiscord('@Akun_0123'), 'akun_0123');
+  assert.equal(normalizeDiscord(' a.kun '), 'a.kun');
+  assert.equal(normalizeDiscord('あくん#1234'), 'あくん#1234');
+  assert.equal(normalizeDiscord('a'), '');
+  assert.equal(normalizeDiscord('a..b'), '');
+  assert.equal(normalizeDiscord('あくん'), '');
+  assert.equal(normalizeDiscord('https://discord.com/users/1'), '');
 });
 
 test('サーバーもメールアドレスがない注文・形式が違う注文を受け付けない', async (t) => {
@@ -46,4 +60,16 @@ test('サーバーもメールアドレスがない注文・形式が違う注�
   assert.equal(noMail.message, 'メールアドレスを入力してください');
   const bad = await submit({ ...base, email: 'not-mail' });
   assert.equal(bad.code, 'email');
+  const badX = await submit({ ...base, email: 'a@example.com', xAccount: 'x.com/' });
+  assert.equal(badX.code, 'contact');
+  const badDiscord = await submit({ ...base, email: 'a@example.com', discord: 'あくん' });
+  assert.equal(badDiscord.code, 'contact');
+});
+
+test('discord 列がまだない D1 でも、Discord を備考に入れて記録し直す', () => {
+  const src = readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(\/discord\/i\.test\(/);
+  assert.match(src, /'Discord: ' \+ d/);
+  const mig = readFileSync(new URL('../migrations/0004_discord.sql', import.meta.url), 'utf8');
+  assert.match(mig, /ALTER TABLE orders ADD COLUMN discord TEXT NOT NULL DEFAULT ''/);
 });

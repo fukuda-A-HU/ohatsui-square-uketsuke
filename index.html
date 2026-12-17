@@ -232,6 +232,13 @@
     <input type="email" id="email" name="email" autocomplete="email" required placeholder="例：you@example.com">
     <p class="field-note">ご入力のメールアドレスに、受付番号をお送りします。</p>
 
+    <label>Xアカウント（任意）</label>
+    <input type="text" id="xAccount" name="x-account" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例：@akun">
+
+    <label>Discordのユーザー名（任意）</label>
+    <input type="text" id="discord" name="discord" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例：akun_0123">
+    <p class="field-note">メールが届かなかった場合などには、XかDiscordのDMでご連絡させていただきます。</p>
+
     <label>備考・ご要望（任意）</label>
     <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
 
@@ -911,6 +918,22 @@ function loadScript(src){
   });
 }
 
+/* X アカウントを「@ユーザー名」にそろえる（サーバー側 normalizeXAccount と同じ規則）。形式が違えば空文字 */
+function normalizeXAccount(s){
+  let v=String(s||'').trim().replace(/^＠/,'@');
+  const m=v.match(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/@?([^\/?#\s]+)/i);
+  if(m) v=m[1];
+  v=v.replace(/^@/,'');
+  return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@'+v : '';
+}
+/* Discord のユーザー名をそろえる（サーバー側 normalizeDiscord と同じ規則）。形式が違えば空文字 */
+function normalizeDiscord(s){
+  const v=String(s||'').trim().replace(/^[@＠]/,'');
+  if(/^[^#@:\s][^#@:]{0,30}[^#@:\s]#\d{4}$/.test(v)) return v;
+  const lower=v.toLowerCase();
+  return /^[a-z0-9_.]{2,32}$/.test(lower) && !lower.includes('..') ? lower : '';
+}
+
 function fmtJst(iso){
   const d=new Date(iso);
   return d.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit'});
@@ -1092,6 +1115,10 @@ submitBtn.addEventListener('click',async()=>{
   const name=document.getElementById('buyerName').value.trim();
   const orderId=method==='booth' ? document.getElementById('orderId').value.trim() : '';
   const email=document.getElementById('email').value.trim();
+  const xRaw=document.getElementById('xAccount').value.trim();
+  const xAccount=normalizeXAccount(xRaw);
+  const discordRaw=document.getElementById('discord').value.trim();
+  const discord=normalizeDiscord(discordRaw);
   const picked=activeEditors();
   const missing=picked.find(ed=>!ed.hasImage());
   if(missing){
@@ -1102,6 +1129,8 @@ submitBtn.addEventListener('click',async()=>{
   if(method==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
   if(!email){alert('メールアドレスを入力してください');document.getElementById('email').focus();return;}
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
+  if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
+  if(discordRaw && !discord){alert('Discordのユーザー名の形式が正しくありません（例：akun_0123）');return;}
   if(isPreorder && method!=='card' && method!=='coupon' && method!=='booth_later'){alert('事前受付はクレジットカード払いのみです');return;}
   if(!ENDPOINT_URL){alert('送信先が未設定です。管理者にお問い合わせください。');return;}
   if(method==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}
@@ -1113,7 +1142,7 @@ submitBtn.addEventListener('click',async()=>{
     // 画像は1枚ごとに仕上げ（フチあり／フチなし）を付けて送る。キーホルダーは [表, 裏] の順
     images: picked.map(ed=>({ data: ed.renderOutput(), mode: isNoBorder() ? '' : ed.mode() })),
     quantity: picked.length,
-    name, orderId, email,
+    name, orderId, email, xAccount, discord,
     note: document.getElementById('note').value.trim(),
     submittedAt: new Date().toISOString()
   };

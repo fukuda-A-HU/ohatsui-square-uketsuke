@@ -58,6 +58,17 @@ export function normalizeXAccount(s) {
   return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@' + v : '';
 }
 
+/**
+ * Discord のユーザー名をそろえる。形式が違えば空文字。
+ * いまのユーザー名（英小文字・数字・_・. の 2〜32 文字。先頭の @ は外す）と、以前の「名前#1234」を受け付ける
+ */
+export function normalizeDiscord(s) {
+  const v = String(s || '').trim().replace(/^[@＠]/, '');
+  if (/^[^#@:\s][^#@:]{0,30}[^#@:\s]#\d{4}$/.test(v)) return v;
+  const lower = v.toLowerCase();
+  return /^[a-z0-9_.]{2,32}$/.test(lower) && !lower.includes('..') ? lower : '';
+}
+
 /** data:image/...;base64,... を { type, bytes } にする。形式が違えば null */
 export function decodeDataUrl(dataUrl) {
   const m = String(dataUrl || '').match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);

@@ -113,3 +113,16 @@ test('事前受付中は、ゆるくる工房さんの商品（むにゅっと�
   }
   for (const p of ['キーホルダー', 'ステッカー', '写真入れ替え']) assert.ok(!cfg.unavailableProducts.includes(p), p);
 });
+
+test('?preview=venue で当日受付の見た目にできる（事前受付中は送信ボタンを止める）', async (t) => {
+  assert.match(html, /const previewVenue = new URLSearchParams\(location\.search\)\.get\('preview'\) === 'venue';/);
+  assert.match(html, /isPreorder = appConfig\.phase==='preorder' && !previewVenue;/);
+  assert.match(html, /previewBlocked = previewVenue && appConfig\.phase==='preorder';/);
+  assert.match(html, /submitBtn\.disabled=!agreeTerms\.checked \|\| previewBlocked \|\|/);
+  assert.match(html, /if\(previewBlocked\)\{alert\('確認用の表示のため、送信できません'\);return;\}/);
+  assert.match(html, /当日受付の画面を確認するための表示です。/);
+  const cfg = await submit({ action: 'config' });
+  if (cfg.status !== 'ok') return t.skip('受付期間外');
+  assert.deepEqual(cfg.venueUnavailableProducts, ['缶バッジ']);
+  for (const p of ['むにゅっとキーホルダー', '名刺入れ']) assert.ok(!cfg.venueUnavailableProducts.includes(p));
+});

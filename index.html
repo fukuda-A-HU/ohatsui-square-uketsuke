@@ -966,6 +966,10 @@ var appConfig = null;      // サーバーから受け取る公開設定（価�
 var squareCard = null;     // Square Web Payments SDK のカード入力欄
 var paymentMethod = 'card';
 var isPreorder = false;    // 事前受付中（カードのみ）。サーバーの config で決まる
+/* URL に ?preview=venue を付けると、時刻に関係なく当日受付の見た目にする（当日の画面の確認用）。
+   送信できるかはサーバーの時刻で決まるので、事前受付中は送信ボタンを止める */
+const previewVenue = new URLSearchParams(location.search).get('preview') === 'venue';
+var previewBlocked = false;   // 当日の見た目で表示しているが、実際は事前受付中（送信できない）
 const statusBox = statusEl;
 
 function yen(n){ return '¥' + Number(n).toLocaleString('ja-JP'); }
@@ -982,7 +986,7 @@ function effectiveMethod(){ return isBoothPay() ? 'booth_later' : (couponCode() 
 /* 送信ボタンを押せるか（同意済みで、カードが使えないため止めている状態でない。BOOTH払いの商品はカードを使わない） */
 function updateSubmitEnabled(){
   if(submitBtn.textContent==='送信済み') return;
-  submitBtn.disabled=!agreeTerms.checked || (submitBtn.dataset.blocked==='1' && !isBoothPay());
+  submitBtn.disabled=!agreeTerms.checked || previewBlocked || (submitBtn.dataset.blocked==='1' && !isBoothPay());
 }
 
 function updatePayUI(){
@@ -1065,7 +1069,9 @@ function fmtJst(iso){
 function applyPhase(){
   const banner=document.getElementById('phaseBanner');
   // いま受け付けない商品（事前受付中の当日限定の商品など）は選べないようにする。サーバーでも拒否する
-  const unavailable = appConfig && Array.isArray(appConfig.unavailableProducts) ? appConfig.unavailableProducts : [];
+  const list = previewVenue && appConfig && Array.isArray(appConfig.venueUnavailableProducts)
+    ? appConfig.venueUnavailableProducts : (appConfig && appConfig.unavailableProducts);
+  const unavailable = Array.isArray(list) ? list : [];
   document.querySelectorAll('label[data-product]').forEach(l=>{
     if(unavailable.includes(l.dataset.product)) l.style.display='none';
   });
@@ -1087,6 +1093,9 @@ function applyPhase(){
       paymentMethod='card';
       document.querySelector('input[name="paymentMethod"][value="card"]').checked=true;
     }
+  }else if(previewBlocked){
+    banner.innerHTML = '<b>当日受付の画面を確認するための表示です。</b><br>いまは事前受付中のため、この画面からは送信できません。';
+    banner.style.display='block';
   }else{
     banner.style.display='none';
   }
@@ -1143,7 +1152,8 @@ async function initPayments(){
   if(Array.isArray(appConfig.referenceOnlyProducts)) referenceOnlyProducts=appConfig.referenceOnlyProducts;
   if(appConfig.maxReferenceImages>=1) maxReferenceImages=appConfig.maxReferenceImages;
   if(appConfig.maxQuantity>=1) maxQuantity=appConfig.maxQuantity;
-  isPreorder = appConfig.phase==='preorder';
+  isPreorder = appConfig.phase==='preorder' && !previewVenue;
+  previewBlocked = previewVenue && appConfig.phase==='preorder';
   applyProductType();
   applyPhase();
   const sq=appConfig.square||{};
@@ -1235,6 +1245,7 @@ document.getElementById('newOrderBtn').addEventListener('click',()=>{
 });
 
 submitBtn.addEventListener('click',async()=>{
+  if(previewBlocked){alert('確認用の表示のため、送信できません');return;}
   if(!agreeTerms.checked){alert('「画像使用に関する注意事項」に同意してください');return;}
   const method=effectiveMethod();
   const name=document.getElementById('buyerName').value.trim();

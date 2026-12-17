@@ -41,9 +41,12 @@ const currentPhase = () => (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' :
 /** いま受け付けない商品（隠す商品と、事前受付中の当日限定の商品） */
 const unavailableProducts = () => [...HIDDEN_PRODUCTS, ...(currentPhase() === 'preorder' ? VENUE_ONLY_PRODUCTS : [])];
 
-/** 受付フォーム本体。いま受け付けない商品の選択肢は CSS で消す（HTML 側はそのまま残す） */
-function formPage() {
-  const hidden = unavailableProducts();
+/**
+ * 受付フォーム本体。いま受け付けない商品の選択肢は CSS で消す（HTML 側はそのまま残す）。
+ * previewVenue（URL に ?preview=venue）なら、時刻に関係なく当日受付の見た目にする（送信できるかは時刻で決まる）
+ */
+function formPage(previewVenue = false) {
+  const hidden = previewVenue ? HIDDEN_PRODUCTS : unavailableProducts();
   if (!hidden.length) return formHtml;
   const css = hidden.map((p) => `label[data-product="${p}"]{display:none!important;}`).join('');
   return formHtml.replace('</head>', `<style>${css}</style>\n</head>`);
@@ -57,7 +60,7 @@ export default {
       if (path === '/' || path === '/index.html') {
         if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
         if (REQUIRE_ACCESS_PASSWORD) return html(Date.now() > OPEN_UNTIL.getTime() ? closedHtml : gateHtml);
-        return html(isOpen() ? formPage() : closedHtml);
+        return html(isOpen() ? formPage(url.searchParams.get('preview') === 'venue') : closedHtml);
       }
       if (path === '/api' || path === '/api/') return await apiEntry(request, env);
       if (path === '/gmail' || path === '/gmail/callback') return await gmailPage(request, env, url);
@@ -111,6 +114,7 @@ function publicConfig(env) {
     prices: PRICES,
     productLabels: PRODUCT_LABELS,
     unavailableProducts: unavailableProducts(),
+    venueUnavailableProducts: HIDDEN_PRODUCTS, // 当日受付の見た目を確かめる表示（?preview=venue）で隠す商品
     multiProducts: MULTI_PRODUCTS,
     boothPayProducts: BOOTH_PAY_PRODUCTS,
     boothItemUrl: boothItemUrl(env),

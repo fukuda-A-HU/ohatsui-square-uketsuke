@@ -38,7 +38,9 @@ test('お名前・ハンドルネームとメールアドレスは必須、X ア
   assert.match(html, /id="email"[^>]*required/);
   const formCard = html.slice(html.indexOf('id="formCard"'), html.indexOf('id="payCard"'));
   assert.ok(!formCard.includes('（任意）'), 'ご注文情報に「（任意）」が残っている');
-  assert.equal((formCard.match(/class="req"/g) || []).length, 2);
+  // 必須の印はお名前とメールアドレス（と、名刺入れのときだけ出す参考画像）
+  assert.equal((formCard.match(/class="req"/g) || []).length, 3);
+  assert.equal((formCard.match(/class="req" id="refReq"/g) || []).length, 1);
   assert.match(html, /<label>備考・ご要望<\/label>/);
   assert.match(html, /ご入力のメールアドレスに、受付番号をお送りします。/);
   assert.match(html, /<label>Xアカウント<\/label>\s*<input[^>]*id="xAccount"/);

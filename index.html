@@ -234,15 +234,6 @@
     </div>
   </template>
 
-  <!-- ===== 参考画像（むにゅっとキーホルダーは任意、名刺入れは必須）。印刷には使わない ===== -->
-  <div class="card" id="refCard" style="display:none;">
-    <p class="step" id="refStepLabel">STEP 1 — 参考画像</p>
-    <p class="side-title">参考画像 <small id="refLimit">5枚まで</small></p>
-    <p class="hint" id="refHint"></p>
-    <label class="filebtn" id="refPick"><span id="refPickText">📷 参考画像を選択（タップ）</span><input type="file" id="refFile" accept="image/*" multiple></label>
-    <div class="ref-list" id="refList"></div>
-  </div>
-
   <div class="card" id="formCard">
     <p class="step" id="formStepLabel">STEP 4 — ご注文情報</p>
     <label>お名前・ハンドルネーム <span class="req">必須</span></label>
@@ -262,6 +253,13 @@
     <label>備考・ご要望</label>
     <textarea id="note" name="note" autocomplete="off" placeholder="トリミング位置のご希望など"></textarea>
     <p class="field-note" id="noteColorHint" style="display:none;">色の指定がある場合は、この欄に書いてください。</p>
+
+    <!-- 参考画像（むにゅっとキーホルダーは任意、名刺入れは必須）。印刷には使わない -->
+    <div id="refWrap" style="display:none;">
+      <label>参考画像 <span class="req" id="refReq">必須</span> <small id="refLimit">5枚まで</small></label>
+      <label class="filebtn" id="refPick"><span id="refPickText">📷 参考画像を選択（タップ）</span><input type="file" id="refFile" accept="image/*" multiple></label>
+      <div class="ref-list" id="refList"></div>
+    </div>
 
   </div>
 
@@ -872,16 +870,10 @@ function applyProductType(){
       pick: label ? '📷 '+label+'の画像を選択（タップ）' : '📷 画像を選択（タップ）'
     });
   });
-  // 参考画像：名刺入れは必須、むにゅっとキーホルダーは任意
-  const refCard=document.getElementById('refCard');
-  refCard.style.display = hasReference() ? 'block' : 'none';
-  if(hasReference()){
-    document.getElementById('refStepLabel').textContent = 'STEP '+(step++)+' — '+(isReferenceOnly() ? '参考画像' : '参考画像（任意）');
-    document.getElementById('refHint').textContent = isReferenceOnly()
-      ? 'デザインの参考にする画像を選んでください（'+maxReferenceImages+'枚まで）。送った画像は、そのまま印刷には使いません。'
-      : '仕上がりの参考にしてほしい画像があれば、'+maxReferenceImages+'枚まで送れます。送った画像は、そのまま印刷には使いません。';
-    renderReferences();
-  }
+  // 参考画像（ご注文情報の備考の次）：名刺入れは必須、むにゅっとキーホルダーは任意
+  document.getElementById('refWrap').style.display = hasReference() ? 'block' : 'none';
+  document.getElementById('refReq').style.display = isReferenceOnly() ? '' : 'none';
+  if(hasReference()) renderReferences();
   const note=document.getElementById('note');
   note.placeholder = productType==='名刺入れ' ? '色のご希望など' : (asksColor() ? 'トリミング位置や色のご希望など' : 'トリミング位置のご希望など');
   document.getElementById('noteColorHint').style.display = asksColor() ? 'block' : 'none';
@@ -1261,7 +1253,7 @@ submitBtn.addEventListener('click',async()=>{
   if(hasReference() && referenceLoading>0){alert('参考画像を読み込み中です。少し待ってから送信してください。');return;}
   if(isReferenceOnly() && !referenceImages.length){
     alert('参考画像を1枚以上選んでください');
-    document.getElementById('refCard').scrollIntoView({behavior:'smooth',block:'start'});
+    document.getElementById('refWrap').scrollIntoView({behavior:'smooth',block:'start'});
     return;
   }
   if(method==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}

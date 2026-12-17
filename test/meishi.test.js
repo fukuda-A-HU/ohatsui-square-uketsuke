@@ -61,7 +61,13 @@ test('名刺入れのメールは商品名・金額・参考画像の枚数・�
 
 test('フォーム：名刺入れの選択肢、参考画像の欄、色の指定を備考欄に書く案内がある', () => {
   assert.match(html, /<label data-product="名刺入れ"><input type="radio" name="productType" value="名刺入れ">\s*<span>（ゆるくる工房）名刺入れ<\/span><\/label>/);
-  assert.match(html, /id="refCard"/);
+  // 参考画像はご注文情報の備考の次。説明文は出さない
+  const formCard = html.slice(html.indexOf('id="formCard"'), html.indexOf('id="payCard"'));
+  assert.ok(formCard.indexOf('id="refWrap"') > formCard.indexOf('id="noteColorHint"'));
+  assert.ok(!html.includes('id="refCard"') && !html.includes('refHint'));
+  assert.ok(!html.includes('デザインの参考にする画像を選んでください'));
+  assert.ok(!html.includes('仕上がりの参考にしてほしい画像があれば'));
+  assert.match(html, /document\.getElementById\('refReq'\)\.style\.display = isReferenceOnly\(\) \? '' : 'none';/);
   assert.match(html, /<input type="file" id="refFile" accept="image\/\*" multiple>/);
   assert.match(html, /色の指定がある場合は、この欄に書いてください。/);
   assert.match(html, /function asksColor\(\)\{ return productType === 'むにゅっとキーホルダー' \|\| productType === '名刺入れ'; \}/);

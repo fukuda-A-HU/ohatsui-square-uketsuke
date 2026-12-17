@@ -10,18 +10,23 @@
  *                          admin_* … 印刷アプリ用（ADMIN_PASSWORD）。GAS と同じ形で返す
  *   GET  /api            … 疎通確認
  *   /gmail               … 受付完了メールの送信元（Gmail）をつなぐページ（ADMIN_PASSWORD）
+ *   /yurukuru            … ゆるくる工房さん向けの注文状況ページ（YURUKURU_PASSWORD。むにゅっとキーホルダー・名刺入れだけ）
  *
  * 記録は D1（orders）、画像は R2。秘密は wrangler secret put で入れる（README 参照）
  */
 import gateHtml from '../gate.html';
 import formHtml from '../index.html';
 import closedHtml from '../closed.html';
+import yurukuruHtml from '../yurukuru.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
   IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
+  PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS, BOOTH_PAY_PRODUCTS, boothItemUrl,
+  REFERENCE_IMAGE_PRODUCTS, REFERENCE_ONLY_PRODUCTS, MAX_REFERENCE_IMAGES,
+  YURUKURU_PRODUCTS, SAMPLE_RECEIPT_PREFIX,
 } from './config.js';
 import {
-  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, toBase64, collectImages, summarizeModes, orderImages,
+  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, normalizeDiscord, toBase64, collectImages, collectReferenceImages, summarizeModes, orderImages,
 } from './lib.js';
 import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
@@ -31,14 +36,21 @@ import { buildConfirmationMail, sendMail, gmailPage } from './mail.js';
 const isOpen = () => { const now = Date.now(); return now >= OPEN_FROM.getTime() && now <= OPEN_UNTIL.getTime(); };
 const isHidden = (p) => HIDDEN_PRODUCTS.includes(p);
 
-/** 受付フォーム本体。隠す商品の選択肢は CSS で消す（HTML 側はそのまま残す） */
-function formPage() {
-  if (!HIDDEN_PRODUCTS.length) return formHtml;
-  const css = HIDDEN_PRODUCTS.map((p) => `label[data-product="${p}"]{display:none!important;}`).join('');
+const currentPhase = () => (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' : 'venue');
+
+/** いま受け付けない商品（隠す商品と、事前受付中の当日限定の商品） */
+const unavailableProducts = () => [...HIDDEN_PRODUCTS, ...(currentPhase() === 'preorder' ? VENUE_ONLY_PRODUCTS : [])];
+
+/**
+ * 受付フォーム本体。いま受け付けない商品の選択肢は CSS で消す（HTML 側はそのまま残す）。
+ * previewVenue（URL に ?preview=venue）なら、時刻に関係なく当日受付の見た目にする（送信できるかは時刻で決まる）
+ */
+function formPage(previewVenue = false) {
+  const hidden = previewVenue ? HIDDEN_PRODUCTS : unavailableProducts();
+  if (!hidden.length) return formHtml;
+  const css = hidden.map((p) => `label[data-product="${p}"]{display:none!important;}`).join('');
   return formHtml.replace('</head>', `<style>${css}</style>\n</head>`);
 }
-
-const currentPhase = () => (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' : 'venue');
 
 export default {
   async fetch(request, env) {
@@ -48,10 +60,14 @@ export default {
       if (path === '/' || path === '/index.html') {
         if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
         if (REQUIRE_ACCESS_PASSWORD) return html(Date.now() > OPEN_UNTIL.getTime() ? closedHtml : gateHtml);
-        return html(isOpen() ? formPage() : closedHtml);
+        return html(isOpen() ? formPage(url.searchParams.get('preview') === 'venue') : closedHtml);
       }
       if (path === '/api' || path === '/api/') return await apiEntry(request, env);
       if (path === '/gmail' || path === '/gmail/callback') return await gmailPage(request, env, url);
+      if (path === '/yurukuru' || path === '/yurukuru/') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+        return html(yurukuruHtml);
+      }
       return new Response('Not Found', { status: 404 });
     } catch (e) {
       console.error(e && e.stack || e);
@@ -74,6 +90,8 @@ async function apiEntry(request, env) {
   try {
     // 印刷アプリ用の管理 API。受付期間に関係なく、ADMIN_PASSWORD で守る
     if (String(data.action || '').startsWith('admin_')) return json(await handleAdmin(data, env));
+    // ゆるくる工房さん向けの注文状況。受付期間に関係なく、YURUKURU_PASSWORD で守る
+    if (String(data.action || '').startsWith('partner_')) return json(await handlePartner(data, env));
 
     if (REQUIRE_ACCESS_PASSWORD && (!env.ACCESS_PASSWORD || !sameText(data.password, env.ACCESS_PASSWORD))) {
       return json({ status: 'error', code: 'auth', message: 'パスワードが違います' });
@@ -94,7 +112,15 @@ function publicConfig(env) {
   return {
     status: 'ok',
     prices: PRICES,
+    productLabels: PRODUCT_LABELS,
+    unavailableProducts: unavailableProducts(),
+    venueUnavailableProducts: HIDDEN_PRODUCTS, // 当日受付の見た目を確かめる表示（?preview=venue）で隠す商品
     multiProducts: MULTI_PRODUCTS,
+    boothPayProducts: BOOTH_PAY_PRODUCTS,
+    boothItemUrl: boothItemUrl(env),
+    referenceImageProducts: REFERENCE_IMAGE_PRODUCTS,
+    referenceOnlyProducts: REFERENCE_ONLY_PRODUCTS,
+    maxReferenceImages: MAX_REFERENCE_IMAGES,
     maxQuantity: MAX_QUANTITY,
     openUntil: OPEN_UNTIL.toISOString(),
     phase: currentPhase(),
@@ -121,32 +147,56 @@ function couponMatches(env, input) {
 async function handleSubmit(data, env) {
   const productType = Object.keys(PRICES).includes(data.productType) ? data.productType : 'キーホルダー';
   if (isHidden(productType)) return { status: 'error', message: 'この商品はいま受け付けていません' };
+  if (VENUE_ONLY_PRODUCTS.includes(productType) && currentPhase() === 'preorder') {
+    return { status: 'error', code: 'preorder', message: (PRODUCT_LABELS[productType] || productType) + 'は当日受付（開場後）のみです' };
+  }
   const multi = MULTI_PRODUCTS.includes(productType); // 枚数を選べる商品
-  const method = ['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '';
+  // BOOTH で支払う商品は、送られた支払い方法に関係なく「BOOTH（購入待ち）」。ほかの商品では選べない
+  // （1回の注文は1商品なので、BOOTH 払いの商品とほかの商品が同じ注文に混ざることはない）
+  const boothPay = BOOTH_PAY_PRODUCTS.includes(productType);
+  const method = boothPay ? 'booth_later'
+    : (['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '');
   if (!method) return { status: 'error', message: '支払い方法を選んでください' };
 
   // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
   const phase = currentPhase();
   const email = String(data.email || '').trim();
-  if (email && !isEmail(email)) return { status: 'error', message: 'メールアドレスの形式が正しくありません' };
+  // お名前・ハンドルネームは必須
+  if (!String(data.name || '').trim()) return { status: 'error', code: 'name', message: 'お名前・ハンドルネームを入力してください' };
+  // メールアドレスはいつでも必須（受付番号をメールで送るため）
+  if (!email) return { status: 'error', code: 'email', message: 'メールアドレスを入力してください' };
+  if (!isEmail(email)) return { status: 'error', code: 'email', message: 'メールアドレスの形式が正しくありません' };
+  // Discord と X アカウントは任意（メールが届かなかったときなどに DM で連絡する）
   const xRaw = String(data.xAccount || '').trim();
   const xAccount = normalizeXAccount(xRaw);
-  if (xRaw && !xAccount) return { status: 'error', message: 'Xアカウントの形式が正しくありません（例：@akun）' };
+  if (xRaw && !xAccount) return { status: 'error', code: 'contact', message: 'Xアカウントの形式が正しくありません（例：@akun）' };
+  const discordRaw = String(data.discord || '').trim();
+  const discord = normalizeDiscord(discordRaw);
+  if (discordRaw && !discord) return { status: 'error', code: 'contact', message: 'Discordのユーザー名の形式が正しくありません（例：akun_0123）' };
   // クーポンは決済なし（0円）。コードは secret COUPON_CODES にだけ置き、ここで照合する
   if (method === 'coupon' && !couponMatches(env, data.couponCode)) {
     return { status: 'error', code: 'coupon', message: 'クーポンコードが正しくありません' };
   }
   if (phase === 'preorder') {
-    if (method !== 'card' && method !== 'coupon') return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
-    if (!email && !xAccount) return { status: 'error', code: 'preorder', message: '事前受付では、メールアドレスかXアカウントのどちらかを入力してください' };
+    if (method !== 'card' && method !== 'coupon' && method !== 'booth_later') {
+      return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
+    }
   }
   if (method === 'booth' && !String(data.orderId || '').trim()) return { status: 'error', message: 'BOOTHの注文番号を入力してください' };
   if (method === 'card' && !data.sourceId) return { status: 'error', message: 'カード情報が読み取れませんでした' };
 
-  // 画像（1枚ごとにフチあり／フチなし）。枚数ぶんの金額になる
-  const collected = collectImages(data, productType, { multi, maxQuantity: MAX_QUANTITY, maxBytes: IMAGE_MAX_BYTES });
+  // 画像（1枚ごとにフチあり／フチなし）。枚数ぶんの金額になる。参考画像だけの商品（名刺入れ）には切り抜く画像がない
+  const referenceOnly = REFERENCE_ONLY_PRODUCTS.includes(productType);
+  const collected = referenceOnly ? { images: [] } : collectImages(data, productType, {
+    multi, noBorder: NO_BORDER_PRODUCTS.includes(productType), maxQuantity: MAX_QUANTITY, maxBytes: IMAGE_MAX_BYTES,
+  });
   if (collected.error) return { status: 'error', message: collected.error };
-  const quantity = collected.images.length;
+  // 参考画像（印刷には使わない）。送れない商品では無視する
+  const refs = REFERENCE_IMAGE_PRODUCTS.includes(productType)
+    ? collectReferenceImages(data, { required: referenceOnly, max: MAX_REFERENCE_IMAGES, maxBytes: IMAGE_MAX_BYTES })
+    : { images: [] };
+  if (refs.error) return { status: 'error', message: refs.error };
+  const quantity = referenceOnly ? 1 : collected.images.length;
   if (multi && data.quantity != null && Number(data.quantity) !== quantity) {
     return { status: 'error', message: '枚数と画像の数が合っていません。ページを読み込み直してもう一度お試しください' };
   }
@@ -159,7 +209,7 @@ async function handleSubmit(data, env) {
   const note = String(data.note || '').slice(0, 2000);
 
   // 1) 画像を先に保存（決済が失敗したら消す）
-  const images = collected.images.map((im) => ({ ...im, id: receiptNo + '-' + im.suffix }));
+  const images = [...collected.images, ...refs.images].map((im) => ({ ...im, id: receiptNo + '-' + im.suffix }));
   const removeImages = () => env.IMAGES.delete(images.map((im) => im.id)).catch(() => {});
   try {
     for (const im of images) {
@@ -200,9 +250,10 @@ async function handleSubmit(data, env) {
     quantity, images: JSON.stringify(images.map((im) => ({ id: im.id, label: im.label, mode: im.mode }))),
     payment_method: PAYMENT_LABELS[method], amount: method === 'booth' ? null : amount,
     square_payment_id: payment ? payment.id : '',
-    payment_status: payment ? payment.status : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : '')),
+    payment_status: payment ? payment.status
+      : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : (method === 'booth_later' ? '購入待ち' : ''))),
     square_receipt: payment ? (payment.receipt_url || '') : '',
-    x_account: xAccount, phase: PHASE_LABELS[phase],
+    x_account: xAccount, discord, phase: PHASE_LABELS[phase],
   };
   let orderRowId = null;
   try {
@@ -211,8 +262,22 @@ async function handleSubmit(data, env) {
       .bind(...cols.map((c) => rec[c])).run();
     orderRowId = r.meta.last_row_id;
   } catch (e) {
-    // 記録に失敗しても、Square とログ（Workers Logs）には残る
-    console.error('記録に失敗しました', JSON.stringify(rec), e && e.stack || e);
+    // マイグレーション 0004（discord 列）より前の D1 でも記録を落とさない：Discord は備考に入れて記録し直す
+    if (/discord/i.test(String(e && e.message || e))) {
+      try {
+        const { discord: d, ...rest } = rec;
+        if (d) rest.note = (rest.note ? rest.note + '\n' : '') + 'Discord: ' + d;
+        const cols = Object.keys(rest);
+        const r = await env.DB.prepare(`INSERT INTO orders (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+          .bind(...cols.map((c) => rest[c])).run();
+        orderRowId = r.meta.last_row_id;
+      } catch (e2) {
+        console.error('記録に失敗しました', JSON.stringify(rec), e2 && e2.stack || e2);
+      }
+    } else {
+      // 記録に失敗しても、Square とログ（Workers Logs）には残る
+      console.error('記録に失敗しました', JSON.stringify(rec), e && e.stack || e);
+    }
   }
 
   // 4) 受付完了メール（メールアドレスがあるときだけ。送れなくても注文は成功扱い）
@@ -222,7 +287,7 @@ async function handleSubmit(data, env) {
       const mail = buildConfirmationMail({
         name, receiptNo, productType, mode, quantity: multi ? quantity : 0, method, amount, orderId,
         receiptUrl: payment ? (payment.receipt_url || '') : '',
-        note, phase,
+        note, phase, boothItemUrl: boothItemUrl(env, productType), referenceCount: refs.images.length,
       });
       await sendMail(env, email, mail.subject, mail.body);
       mailSent = true;
@@ -237,6 +302,7 @@ async function handleSubmit(data, env) {
     amount: method === 'booth' ? 0 : amount,
     paymentStatus: payment ? payment.status : '',
     receiptUrl: payment ? (payment.receipt_url || '') : '',
+    boothItemUrl: method === 'booth_later' ? boothItemUrl(env, productType) : '',
   };
 }
 
@@ -258,31 +324,39 @@ async function handleAdmin(data, env) {
   }
 }
 
-/** 受付一覧。メールアドレスと決済IDは返さない */
+/** 受付一覧。メールアドレスと決済IDは返さない。画面確認用のサンプル注文（受付番号 SAMPLE-…）は出さない */
 async function adminList(env) {
-  const { results } = await env.DB.prepare('SELECT * FROM orders ORDER BY id').all();
+  const { results } = await env.DB.prepare('SELECT * FROM orders WHERE receipt_no NOT LIKE ? ORDER BY id')
+    .bind(SAMPLE_RECEIPT_PREFIX + '%').all();
   const orders = results.map((r) => ({
     row: r.id, at: r.created_at, receiptNo: r.receipt_no, name: r.name, note: r.note,
     productType: r.product_type, mode: r.border_mode, payment: r.payment_method, amount: Number(r.amount) || 0,
     paymentStatus: r.payment_status, frontId: r.front_id, backId: r.back_id,
     images: orderImages(r), quantity: Number(r.quantity) || 1,
-    xAccount: r.x_account, phase: r.phase, event: r.event,
+    xAccount: r.x_account, discord: r.discord || '', phase: r.phase, event: r.event,
   }));
-  // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み
+  // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み。
+  // BOOTH（購入待ち）は BOOTH 側で確かめるので、ここでは確認できない（null）
   let oldest = null;
   for (const o of orders) { const d = new Date(o.at); if (!isNaN(d) && (!oldest || d < oldest)) oldest = d; }
   const known = orders.length
     ? await paidByReference(env, oldest ? new Date(oldest.getTime() - 24 * 3600 * 1000) : null)
     : { ok: true, paid: {} };
   for (const o of orders) {
-    o.paid = (o.payment === PAYMENT_LABELS.booth || o.payment === PAYMENT_LABELS.coupon) ? true : (known.ok ? !!known.paid[o.receiptNo] : null);
+    o.paid = (o.payment === PAYMENT_LABELS.booth || o.payment === PAYMENT_LABELS.coupon) ? true
+      : (o.payment === PAYMENT_LABELS.booth_later ? null : (known.ok ? !!known.paid[o.receiptNo] : null));
   }
   return { status: 'ok', orders, squareOk: known.ok, squareError: known.ok ? '' : known.message };
 }
 
 /** 受付の画像だけを base64 で返す */
 async function adminImage(env, fileId) {
-  if (!/^\d{6}-[0-9A-F]{4}-([FB]|\d{1,2})$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
+  if (!/^\d{6}-[0-9A-F]{4}-([FB]|\d{1,2}|R\d)$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
+  return imagePayload(env, fileId);
+}
+
+/** R2 の画像を base64 で返す（fileId は呼ぶ側で確かめておく） */
+async function imagePayload(env, fileId) {
   const obj = await env.IMAGES.get(fileId);
   if (!obj) return { status: 'error', message: '画像が見つかりません' };
   const bytes = new Uint8Array(await obj.arrayBuffer());
@@ -337,4 +411,50 @@ async function adminRefund(env, row, receiptNo) {
   const r = await refundPayment(env, p.id, p.remaining, receiptNo);
   if (!r.ok) return { status: 'error', message: '返金できませんでした: ' + r.message };
   return { status: 'ok', row, refundId: r.refund.id, refundStatus: r.refund.status, amount: p.remaining };
+}
+
+// ───────────── ゆるくる工房さん向けの注文状況（/yurukuru） ─────────────
+// 見せるのは YURUKURU_PRODUCTS の注文だけ。お客さんの連絡先（メールアドレス・Xアカウント・Discord）は見せる。金額と決済の情報は返さない
+
+async function handlePartner(data, env) {
+  if (!env.YURUKURU_PASSWORD) return { status: 'error', code: 'unset', message: 'パスワードが設定されていません' };
+  if (!sameText(data.partnerPassword, env.YURUKURU_PASSWORD)) {
+    await new Promise((r) => setTimeout(r, 800)); // 総当たりを遅くする
+    return { status: 'error', code: 'auth', message: 'パスワードが違います' };
+  }
+  switch (data.action) {
+    case 'partner_list': return partnerList(env);
+    case 'partner_image': return partnerImage(env, String(data.fileId || ''));
+    default: return { status: 'error', message: '不明な操作です' };
+  }
+}
+
+const yurukuruWhere = () => 'product_type IN (' + YURUKURU_PRODUCTS.map(() => '?').join(', ') + ')';
+
+/** 注文の一覧（新しい順）。サンプル注文には sample: true を付ける */
+export function partnerOrder(r) {
+  return {
+    receiptNo: r.receipt_no, at: r.created_at, productType: r.product_type,
+    productLabel: PRODUCT_LABELS[r.product_type] || r.product_type,
+    name: r.name, note: r.note, phase: r.phase,
+    email: r.email || '', xAccount: r.x_account || '', discord: r.discord || '',
+    images: orderImages(r).map((im) => ({ fileId: im.fileId, label: im.label })),
+    sample: String(r.receipt_no).startsWith(SAMPLE_RECEIPT_PREFIX),
+  };
+}
+
+async function partnerList(env) {
+  const { results } = await env.DB.prepare(`SELECT * FROM orders WHERE ${yurukuruWhere()} ORDER BY created_at DESC, id DESC`)
+    .bind(...YURUKURU_PRODUCTS).all();
+  return { status: 'ok', orders: results.map(partnerOrder) };
+}
+
+/** 画像は、見せてよい商品の注文の画像だけ返す */
+async function partnerImage(env, fileId) {
+  const m = fileId.match(/^((?:\d{6}-[0-9A-F]{4})|(?:SAMPLE-[A-Z0-9]{1,8}))-(F|R\d)$/);
+  if (!m) return { status: 'error', message: 'ファイルIDが不正です' };
+  const r = await env.DB.prepare(`SELECT * FROM orders WHERE receipt_no = ? AND ${yurukuruWhere()}`)
+    .bind(m[1], ...YURUKURU_PRODUCTS).first();
+  if (!r || !orderImages(r).some((im) => im.fileId === fileId)) return { status: 'error', message: '画像が見つかりません' };
+  return imagePayload(env, fileId);
 }

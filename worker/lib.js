@@ -58,6 +58,17 @@ export function normalizeXAccount(s) {
   return /^[A-Za-z0-9_]{1,15}$/.test(v) ? '@' + v : '';
 }
 
+/**
+ * Discord のユーザー名をそろえる。形式が違えば空文字。
+ * いまのユーザー名（英小文字・数字・_・. の 2〜32 文字。先頭の @ は外す）と、以前の「名前#1234」を受け付ける
+ */
+export function normalizeDiscord(s) {
+  const v = String(s || '').trim().replace(/^[@＠]/, '');
+  if (/^[^#@:\s][^#@:]{0,30}[^#@:\s]#\d{4}$/.test(v)) return v;
+  const lower = v.toLowerCase();
+  return /^[a-z0-9_.]{2,32}$/.test(lower) && !lower.includes('..') ? lower : '';
+}
+
 /** data:image/...;base64,... を { type, bytes } にする。形式が違えば null */
 export function decodeDataUrl(dataUrl) {
   const m = String(dataUrl || '').match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
@@ -100,11 +111,11 @@ const BORDER_MODES = ['フチあり', 'フチなし'];
  * 送られてきた画像を、保存する形のリストにする。1枚ごとにフチあり／フチなしを持つ。
  *   キーホルダー … 表・裏の2枚（suffix F / B）
  *   枚数を選べる商品 … 1〜maxQuantity 枚（suffix 1, 2, …）
- *   缶バッジ … 1枚（suffix F。フチの指定なし）
+ *   缶バッジ・むにゅっとキーホルダー（noBorder）… 1枚（suffix F。フチの指定なし）
  * 以前の形（imageFront / imageBack / borderMode）も受け付ける。
  * 返り値は { images: [{ suffix, label, mode, type, bytes }] } か { error }
  */
-export function collectImages(data, productType, { multi, maxQuantity, maxBytes }) {
+export function collectImages(data, productType, { multi, noBorder = productType === '缶バッジ', maxQuantity, maxBytes }) {
   let list = Array.isArray(data.images) ? data.images : null;
   if (!list) {
     list = [data.imageFront, data.imageBack].filter(Boolean).map((d) => ({ data: d, mode: data.borderMode }));
@@ -112,7 +123,7 @@ export function collectImages(data, productType, { multi, maxQuantity, maxBytes 
   const isBadge = productType === '缶バッジ';
   const isKeychain = productType === 'キーホルダー';
   if (isKeychain && list.length !== 2) return { error: '表面・裏面の画像がそろっていません' };
-  if (isBadge && list.length !== 1) return { error: '画像がありません' };
+  if (noBorder && list.length !== 1) return { error: '画像がありません' };
   if (multi) {
     if (list.length < 1) return { error: '画像がありません' };
     if (list.length > maxQuantity) return { error: '一度に注文できるのは ' + maxQuantity + ' 枚までです' };
@@ -124,8 +135,27 @@ export function collectImages(data, productType, { multi, maxQuantity, maxBytes 
     const label = isKeychain ? (i === 0 ? '表' : '裏') : (multi ? (i + 1) + '枚目' : '');
     if (!img) return { error: (label ? label + 'の' : '') + '画像が読み取れません' };
     if (img.bytes.length > maxBytes) return { error: (label ? label + 'の' : '') + '画像が大きすぎます' };
-    const mode = isBadge ? '缶バッジ' : (BORDER_MODES.includes(item.mode) ? item.mode : '未指定');
+    const mode = isBadge ? '缶バッジ' : (noBorder ? '' : (BORDER_MODES.includes(item.mode) ? item.mode : '未指定'));
     images.push({ suffix: isKeychain ? (i === 0 ? 'F' : 'B') : (multi ? String(i + 1) : 'F'), label, mode, type: img.type, bytes: img.bytes });
+  }
+  return { images };
+}
+
+/**
+ * 参考画像（印刷には使わず、製作の参考にする画像）を保存する形のリストにする。suffix は R1, R2, …、label は「参考1」…
+ * required なら1枚以上必要。返り値は { images: [{ suffix, label, mode: '', type, bytes }] } か { error }
+ */
+export function collectReferenceImages(data, { required = false, max, maxBytes }) {
+  const list = Array.isArray(data.referenceImages) ? data.referenceImages : [];
+  if (required && list.length < 1) return { error: '参考画像を1枚以上選んでください' };
+  if (list.length > max) return { error: '参考画像は ' + max + ' 枚までです' };
+  const images = [];
+  for (let i = 0; i < list.length; i++) {
+    const label = '参考' + (i + 1);
+    const img = decodeDataUrl(list[i]);
+    if (!img) return { error: label + 'の画像が読み取れません' };
+    if (img.bytes.length > maxBytes) return { error: label + 'の画像が大きすぎます' };
+    images.push({ suffix: 'R' + (i + 1), label, mode: '', type: img.type, bytes: img.bytes });
   }
   return { images };
 }

@@ -42,3 +42,12 @@ test('記録から印刷アプリ向けのリストを作る（古い記録は f
   assert.deepEqual(orderImages({ images: JSON.stringify([{ id: 'A-1', label: '1枚目', mode: 'フチなし' }]), front_id: 'A-1' }),
     [{ fileId: 'A-1', label: '1枚目', mode: 'フチなし' }]);
 });
+
+test('むにゅっとキーホルダーは画像1枚で、フチの指定なし', () => {
+  const o = { multi: false, noBorder: true, maxQuantity: 6, maxBytes: 1000 };
+  const r = collectImages({ images: [{ data: png, mode: 'フチなし' }] }, 'むにゅっとキーホルダー', o);
+  assert.deepEqual(r.images.map((i) => [i.suffix, i.label, i.mode]), [['F', '', '']]);
+  assert.equal(summarizeModes(r.images), '');
+  assert.ok(collectImages({ images: [{ data: png }, { data: png }] }, 'むにゅっとキーホルダー', o).error);
+  assert.ok(collectImages({ images: [] }, 'むにゅっとキーホルダー', o).error);
+});

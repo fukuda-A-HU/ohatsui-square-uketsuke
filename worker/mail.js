@@ -1,6 +1,6 @@
 // 受付完了メール。Gmail API（gmail.send）で、/gmail でつないだ Google アカウントから送る。
 // つないでいないときは送らない（注文は成功のまま、mailSent: false）
-import { MAIL_FROM_NAME, PICKUP_NOTE } from './config.js';
+import { MAIL_FROM_NAME, PICKUP_NOTE, PRODUCT_LABELS } from './config.js';
 import { base64Url, mimeWord, mimeBody, isEmail, randomToken, sameText, escapeHtml, html } from './lib.js';
 
 const SCOPES = 'openid email https://www.googleapis.com/auth/gmail.send';
@@ -69,7 +69,7 @@ export async function sendMail(env, to, subject, body) {
 /** 受付完了メールの件名と本文（プレーンテキスト） */
 export function buildConfirmationMail(o) {
   const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
-  const names = { '写真入れ替え': 'キーホルダーの写真入れ替え' };
+  const names = { '写真入れ替え': 'キーホルダーの写真入れ替え', ...PRODUCT_LABELS };
   const product = (names[o.productType] || o.productType) + (o.quantity ? ' ' + o.quantity + '枚' : '');
   const lines = [
     String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',

@@ -100,11 +100,11 @@ const BORDER_MODES = ['フチあり', 'フチなし'];
  * 送られてきた画像を、保存する形のリストにする。1枚ごとにフチあり／フチなしを持つ。
  *   キーホルダー … 表・裏の2枚（suffix F / B）
  *   枚数を選べる商品 … 1〜maxQuantity 枚（suffix 1, 2, …）
- *   缶バッジ … 1枚（suffix F。フチの指定なし）
+ *   缶バッジ・むにゅっとキーホルダー（noBorder）… 1枚（suffix F。フチの指定なし）
  * 以前の形（imageFront / imageBack / borderMode）も受け付ける。
  * 返り値は { images: [{ suffix, label, mode, type, bytes }] } か { error }
  */
-export function collectImages(data, productType, { multi, maxQuantity, maxBytes }) {
+export function collectImages(data, productType, { multi, noBorder = productType === '缶バッジ', maxQuantity, maxBytes }) {
   let list = Array.isArray(data.images) ? data.images : null;
   if (!list) {
     list = [data.imageFront, data.imageBack].filter(Boolean).map((d) => ({ data: d, mode: data.borderMode }));
@@ -112,7 +112,7 @@ export function collectImages(data, productType, { multi, maxQuantity, maxBytes 
   const isBadge = productType === '缶バッジ';
   const isKeychain = productType === 'キーホルダー';
   if (isKeychain && list.length !== 2) return { error: '表面・裏面の画像がそろっていません' };
-  if (isBadge && list.length !== 1) return { error: '画像がありません' };
+  if (noBorder && list.length !== 1) return { error: '画像がありません' };
   if (multi) {
     if (list.length < 1) return { error: '画像がありません' };
     if (list.length > maxQuantity) return { error: '一度に注文できるのは ' + maxQuantity + ' 枚までです' };
@@ -124,7 +124,7 @@ export function collectImages(data, productType, { multi, maxQuantity, maxBytes 
     const label = isKeychain ? (i === 0 ? '表' : '裏') : (multi ? (i + 1) + '枚目' : '');
     if (!img) return { error: (label ? label + 'の' : '') + '画像が読み取れません' };
     if (img.bytes.length > maxBytes) return { error: (label ? label + 'の' : '') + '画像が大きすぎます' };
-    const mode = isBadge ? '缶バッジ' : (BORDER_MODES.includes(item.mode) ? item.mode : '未指定');
+    const mode = isBadge ? '缶バッジ' : (noBorder ? '' : (BORDER_MODES.includes(item.mode) ? item.mode : '未指定'));
     images.push({ suffix: isKeychain ? (i === 0 ? 'F' : 'B') : (multi ? String(i + 1) : 'F'), label, mode, type: img.type, bytes: img.bytes });
   }
   return { images };

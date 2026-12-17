@@ -19,6 +19,7 @@ import closedHtml from '../closed.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
   IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
+  PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS,
 } from './config.js';
 import {
   json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, toBase64, collectImages, summarizeModes, orderImages,
@@ -31,14 +32,18 @@ import { buildConfirmationMail, sendMail, gmailPage } from './mail.js';
 const isOpen = () => { const now = Date.now(); return now >= OPEN_FROM.getTime() && now <= OPEN_UNTIL.getTime(); };
 const isHidden = (p) => HIDDEN_PRODUCTS.includes(p);
 
-/** 受付フォーム本体。隠す商品の選択肢は CSS で消す（HTML 側はそのまま残す） */
+const currentPhase = () => (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' : 'venue');
+
+/** いま受け付けない商品（隠す商品と、事前受付中の当日限定の商品） */
+const unavailableProducts = () => [...HIDDEN_PRODUCTS, ...(currentPhase() === 'preorder' ? VENUE_ONLY_PRODUCTS : [])];
+
+/** 受付フォーム本体。いま受け付けない商品の選択肢は CSS で消す（HTML 側はそのまま残す） */
 function formPage() {
-  if (!HIDDEN_PRODUCTS.length) return formHtml;
-  const css = HIDDEN_PRODUCTS.map((p) => `label[data-product="${p}"]{display:none!important;}`).join('');
+  const hidden = unavailableProducts();
+  if (!hidden.length) return formHtml;
+  const css = hidden.map((p) => `label[data-product="${p}"]{display:none!important;}`).join('');
   return formHtml.replace('</head>', `<style>${css}</style>\n</head>`);
 }
-
-const currentPhase = () => (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' : 'venue');
 
 export default {
   async fetch(request, env) {
@@ -94,6 +99,8 @@ function publicConfig(env) {
   return {
     status: 'ok',
     prices: PRICES,
+    productLabels: PRODUCT_LABELS,
+    unavailableProducts: unavailableProducts(),
     multiProducts: MULTI_PRODUCTS,
     maxQuantity: MAX_QUANTITY,
     openUntil: OPEN_UNTIL.toISOString(),
@@ -121,6 +128,9 @@ function couponMatches(env, input) {
 async function handleSubmit(data, env) {
   const productType = Object.keys(PRICES).includes(data.productType) ? data.productType : 'キーホルダー';
   if (isHidden(productType)) return { status: 'error', message: 'この商品はいま受け付けていません' };
+  if (VENUE_ONLY_PRODUCTS.includes(productType) && currentPhase() === 'preorder') {
+    return { status: 'error', code: 'preorder', message: (PRODUCT_LABELS[productType] || productType) + 'は当日受付（開場後）のみです' };
+  }
   const multi = MULTI_PRODUCTS.includes(productType); // 枚数を選べる商品
   const method = ['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '';
   if (!method) return { status: 'error', message: '支払い方法を選んでください' };
@@ -144,7 +154,9 @@ async function handleSubmit(data, env) {
   if (method === 'card' && !data.sourceId) return { status: 'error', message: 'カード情報が読み取れませんでした' };
 
   // 画像（1枚ごとにフチあり／フチなし）。枚数ぶんの金額になる
-  const collected = collectImages(data, productType, { multi, maxQuantity: MAX_QUANTITY, maxBytes: IMAGE_MAX_BYTES });
+  const collected = collectImages(data, productType, {
+    multi, noBorder: NO_BORDER_PRODUCTS.includes(productType), maxQuantity: MAX_QUANTITY, maxBytes: IMAGE_MAX_BYTES,
+  });
   if (collected.error) return { status: 'error', message: collected.error };
   const quantity = collected.images.length;
   if (multi && data.quantity != null && Number(data.quantity) !== quantity) {

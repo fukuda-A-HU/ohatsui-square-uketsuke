@@ -67,6 +67,8 @@ test('フォーム：名刺入れの選択肢、参考画像の欄、色の指�
   assert.ok(!html.includes('id="refCard"') && !html.includes('refHint'));
   assert.ok(!html.includes('デザインの参考にする画像を選んでください'));
   assert.ok(!html.includes('仕上がりの参考にしてほしい画像があれば'));
+  // 見出しのすぐ下に、備考・ご要望の補足として使ってもらう案内（むにゅっと・名刺入れ共通）
+  assert.match(html, /<label>参考画像 [^\n]*<\/label>\s*<p class="field-note">備考・ご要望に関連して、画像でのご説明が適当であれば、お使いください。<\/p>/);
   assert.match(html, /document\.getElementById\('refReq'\)\.style\.display = isReferenceOnly\(\) \? '' : 'none';/);
   assert.match(html, /<input type="file" id="refFile" accept="image\/\*" multiple>/);
   assert.match(html, /色の指定がある場合は、この欄に書いてください。/);

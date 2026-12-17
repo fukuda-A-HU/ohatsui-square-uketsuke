@@ -54,6 +54,14 @@ export const REFERENCE_IMAGE_PRODUCTS = ['むにゅっとキーホルダー', '�
 export const REFERENCE_ONLY_PRODUCTS = ['名刺入れ'];
 export const MAX_REFERENCE_IMAGES = 5;
 
+// ゆるくる工房さん向けの注文状況ページ（/yurukuru）で見せる商品。パスワードは secret YURUKURU_PASSWORD（ADMIN_PASSWORD とは別）
+export const YURUKURU_PRODUCTS = ['むにゅっとキーホルダー', '名刺入れ'];
+
+// 画面確認用のサンプル注文。受付番号をこの文字で始め、イベントを SAMPLE_EVENT にする。
+// 印刷アプリの一覧（admin_list）には出さない。消し方は README「サンプル注文」
+export const SAMPLE_RECEIPT_PREFIX = 'SAMPLE-';
+export const SAMPLE_EVENT = 'サンプル';
+
 // 枚数を選べる商品（価格は1枚あたり）と、1回の注文で選べる枚数の上限
 export const MULTI_PRODUCTS = ['ステッカー', '写真入れ替え'];
 export const MAX_QUANTITY = 6;

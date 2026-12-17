@@ -84,6 +84,7 @@
    cf workers secrets update GMAIL_CLIENT_ID --worker print-form      # 下の「受付完了メール」
    cf workers secrets update GMAIL_CLIENT_SECRET --worker print-form
    cf workers secrets update COUPON_CODES --worker print-form         # クーポンコード（任意。消せばクーポンは使えなくなる）
+   cf workers secrets update YURUKURU_PASSWORD --worker print-form    # ゆるくる工房さん向けページ（/yurukuru）。ADMIN_PASSWORD とは別の値
    ```
 3. `npx wrangler deploy`
 
@@ -101,6 +102,41 @@ Google Cloud で OAuth クライアントを作り、送信元にする Google �
 6. 差出人をつないだアカウントと別のアドレスにするときは、Gmail の設定「他のメールアドレスを追加」でそのアドレスを確認してから、`wrangler.jsonc` の `MAIL_FROM` に入れる（空ならつないだアカウントから送る）
 
 つないでいないときはメールを送りません（注文は受け付けます）。
+
+## ゆるくる工房さん向けの注文状況ページ（/yurukuru）
+
+`https://print-form.a-kun-xr.com/yurukuru` で、むにゅっとキーホルダーと名刺入れの注文だけを見られます。受付期間外でも開けます。
+
+- パスワードは secret `YURUKURU_PASSWORD` です。印刷アプリ用の `ADMIN_PASSWORD` とは別の値にしてください。
+- 入れていない間は、ページを開いても「パスワードがまだ設定されていません」と出て、注文は見えません。
+- 見せる項目：受付番号・受付日時・商品・お名前（ハンドルネーム）・金額・備考・画像（参考画像を含む、保存もできる）
+- 見せない項目：メールアドレス・Xアカウント・Discordのユーザー名・支払いの記録（Square の ID など）
+
+パスワードの入れ方（値は本人が入力する。ゆるくる工房さんには別の経路で伝える）：
+
+```
+cf workers secrets update YURUKURU_PASSWORD --worker print-form
+```
+
+入れたらすぐ効きます（デプロイし直す必要はありません）。変えるときも同じコマンドで、前のパスワードはその時点で使えなくなります。
+
+### サンプル注文
+
+画面確認用に、むにゅっとキーホルダーと名刺入れのサンプル注文を各3件入れられます。受付番号は `SAMPLE-` で始まり、イベントは「サンプル」です。印刷アプリの一覧には出ません。ページには「サンプル」の印が付きます。
+
+入れる（画像を先に入れる）：
+
+```
+sh samples/put_images.sh --remote
+npx wrangler d1 execute print-form --remote --file samples/insert.sql
+```
+
+消す（本物の注文は消えません）：
+
+```
+npx wrangler d1 execute print-form --remote --file samples/delete.sql
+sh samples/put_images.sh --remote --delete
+```
 
 ## 初回デプロイ（GitHub Pages からの切り替え）
 

@@ -13,3 +13,4 @@ site/
 # Cloudflare Workers
 .wrangler/
 .dev.vars
+__pycache__/

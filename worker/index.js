@@ -10,17 +10,20 @@
  *                          admin_* … 印刷アプリ用（ADMIN_PASSWORD）。GAS と同じ形で返す
  *   GET  /api            … 疎通確認
  *   /gmail               … 受付完了メールの送信元（Gmail）をつなぐページ（ADMIN_PASSWORD）
+ *   /yurukuru            … ゆるくる工房さん向けの注文状況ページ（YURUKURU_PASSWORD。むにゅっとキーホルダー・名刺入れだけ）
  *
  * 記録は D1（orders）、画像は R2。秘密は wrangler secret put で入れる（README 参照）
  */
 import gateHtml from '../gate.html';
 import formHtml from '../index.html';
 import closedHtml from '../closed.html';
+import yurukuruHtml from '../yurukuru.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
   IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
   PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS, BOOTH_PAY_PRODUCTS, boothItemUrl,
   REFERENCE_IMAGE_PRODUCTS, REFERENCE_ONLY_PRODUCTS, MAX_REFERENCE_IMAGES,
+  YURUKURU_PRODUCTS, SAMPLE_RECEIPT_PREFIX,
 } from './config.js';
 import {
   json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, normalizeDiscord, toBase64, collectImages, collectReferenceImages, summarizeModes, orderImages,
@@ -58,6 +61,10 @@ export default {
       }
       if (path === '/api' || path === '/api/') return await apiEntry(request, env);
       if (path === '/gmail' || path === '/gmail/callback') return await gmailPage(request, env, url);
+      if (path === '/yurukuru' || path === '/yurukuru/') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+        return html(yurukuruHtml);
+      }
       return new Response('Not Found', { status: 404 });
     } catch (e) {
       console.error(e && e.stack || e);
@@ -80,6 +87,8 @@ async function apiEntry(request, env) {
   try {
     // 印刷アプリ用の管理 API。受付期間に関係なく、ADMIN_PASSWORD で守る
     if (String(data.action || '').startsWith('admin_')) return json(await handleAdmin(data, env));
+    // ゆるくる工房さん向けの注文状況。受付期間に関係なく、YURUKURU_PASSWORD で守る
+    if (String(data.action || '').startsWith('partner_')) return json(await handlePartner(data, env));
 
     if (REQUIRE_ACCESS_PASSWORD && (!env.ACCESS_PASSWORD || !sameText(data.password, env.ACCESS_PASSWORD))) {
       return json({ status: 'error', code: 'auth', message: 'パスワードが違います' });
@@ -309,9 +318,10 @@ async function handleAdmin(data, env) {
   }
 }
 
-/** 受付一覧。メールアドレスと決済IDは返さない */
+/** 受付一覧。メールアドレスと決済IDは返さない。画面確認用のサンプル注文（受付番号 SAMPLE-…）は出さない */
 async function adminList(env) {
-  const { results } = await env.DB.prepare('SELECT * FROM orders ORDER BY id').all();
+  const { results } = await env.DB.prepare('SELECT * FROM orders WHERE receipt_no NOT LIKE ? ORDER BY id')
+    .bind(SAMPLE_RECEIPT_PREFIX + '%').all();
   const orders = results.map((r) => ({
     row: r.id, at: r.created_at, receiptNo: r.receipt_no, name: r.name, note: r.note,
     productType: r.product_type, mode: r.border_mode, payment: r.payment_method, amount: Number(r.amount) || 0,
@@ -335,7 +345,12 @@ async function adminList(env) {
 
 /** 受付の画像だけを base64 で返す */
 async function adminImage(env, fileId) {
-  if (!/^\d{6}-[0-9A-F]{4}-([FB]|\d{1,2})$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
+  if (!/^\d{6}-[0-9A-F]{4}-([FB]|\d{1,2}|R\d)$/.test(fileId)) return { status: 'error', message: 'ファイルIDが不正です' };
+  return imagePayload(env, fileId);
+}
+
+/** R2 の画像を base64 で返す（fileId は呼ぶ側で確かめておく） */
+async function imagePayload(env, fileId) {
   const obj = await env.IMAGES.get(fileId);
   if (!obj) return { status: 'error', message: '画像が見つかりません' };
   const bytes = new Uint8Array(await obj.arrayBuffer());
@@ -390,4 +405,49 @@ async function adminRefund(env, row, receiptNo) {
   const r = await refundPayment(env, p.id, p.remaining, receiptNo);
   if (!r.ok) return { status: 'error', message: '返金できませんでした: ' + r.message };
   return { status: 'ok', row, refundId: r.refund.id, refundStatus: r.refund.status, amount: p.remaining };
+}
+
+// ───────────── ゆるくる工房さん向けの注文状況（/yurukuru） ─────────────
+// 見せるのは YURUKURU_PRODUCTS の注文だけ。お客さんの連絡先（メールアドレス・X・Discord）と決済の情報は返さない
+
+async function handlePartner(data, env) {
+  if (!env.YURUKURU_PASSWORD) return { status: 'error', code: 'unset', message: 'パスワードが設定されていません' };
+  if (!sameText(data.partnerPassword, env.YURUKURU_PASSWORD)) {
+    await new Promise((r) => setTimeout(r, 800)); // 総当たりを遅くする
+    return { status: 'error', code: 'auth', message: 'パスワードが違います' };
+  }
+  switch (data.action) {
+    case 'partner_list': return partnerList(env);
+    case 'partner_image': return partnerImage(env, String(data.fileId || ''));
+    default: return { status: 'error', message: '不明な操作です' };
+  }
+}
+
+const yurukuruWhere = () => 'product_type IN (' + YURUKURU_PRODUCTS.map(() => '?').join(', ') + ')';
+
+/** 注文の一覧（新しい順）。サンプル注文には sample: true を付ける */
+export function partnerOrder(r) {
+  return {
+    receiptNo: r.receipt_no, at: r.created_at, productType: r.product_type,
+    productLabel: PRODUCT_LABELS[r.product_type] || r.product_type,
+    name: r.name, note: r.note, amount: Number(r.amount) || 0, payment: r.payment_method, phase: r.phase,
+    images: orderImages(r).map((im) => ({ fileId: im.fileId, label: im.label })),
+    sample: String(r.receipt_no).startsWith(SAMPLE_RECEIPT_PREFIX),
+  };
+}
+
+async function partnerList(env) {
+  const { results } = await env.DB.prepare(`SELECT * FROM orders WHERE ${yurukuruWhere()} ORDER BY created_at DESC, id DESC`)
+    .bind(...YURUKURU_PRODUCTS).all();
+  return { status: 'ok', orders: results.map(partnerOrder) };
+}
+
+/** 画像は、見せてよい商品の注文の画像だけ返す */
+async function partnerImage(env, fileId) {
+  const m = fileId.match(/^((?:\d{6}-[0-9A-F]{4})|(?:SAMPLE-[A-Z0-9]{1,8}))-(F|R\d)$/);
+  if (!m) return { status: 'error', message: 'ファイルIDが不正です' };
+  const r = await env.DB.prepare(`SELECT * FROM orders WHERE receipt_no = ? AND ${yurukuruWhere()}`)
+    .bind(m[1], ...YURUKURU_PRODUCTS).first();
+  if (!r || !orderImages(r).some((im) => im.fileId === fileId)) return { status: 'error', message: '画像が見つかりません' };
+  return imagePayload(env, fileId);
 }

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>ゆるくる工房 注文状況</title>
+<style>
+  :root{--accent:#ff6b6b;--accent2:#4aa3c7;--bg:#eef6f4;--card:#fff;--text:#2d3748;--muted:#6b7280;--line:#e2e8f0;}
+  *{box-sizing:border-box;}
+  body{margin:0;min-height:100vh;padding:16px;
+    font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    background:var(--bg);color:var(--text);}
+  .wrap{max-width:760px;margin:0 auto;}
+  .card{background:var(--card);border-radius:16px;padding:20px 18px;box-shadow:0 4px 16px rgba(40,60,80,.08);margin-bottom:14px;}
+  h1{font-size:20px;margin:0 0 6px;}
+  p{margin:0 0 12px;color:var(--muted);font-size:14px;line-height:1.7;}
+  input[type=password]{width:100%;padding:13px 12px;border:1px solid var(--line);border-radius:10px;font-size:16px;
+    background:#fafbfc;text-align:center;letter-spacing:.1em;}
+  button{border:none;border-radius:10px;background:var(--accent);color:#fff;font-size:15px;font-weight:700;cursor:pointer;padding:12px 16px;}
+  button:disabled{background:#cbd5e0;}
+  button.ghost{background:none;border:1px solid var(--line);color:var(--muted);padding:8px 12px;font-size:13px;}
+  #login{max-width:380px;margin:12vh auto 0;text-align:center;}
+  #login button{width:100%;margin-top:12px;}
+  #msg{min-height:20px;margin-top:12px;font-size:13px;color:#c0392b;}
+  .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;}
+  .bar .actions{display:flex;gap:8px;}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 8px;}
+  .tabs button{background:#fafbfc;color:var(--text);border:1px solid var(--line);font-size:13px;padding:8px 12px;}
+  .tabs button.on{background:var(--accent2);border-color:var(--accent2);color:#fff;}
+  #summary{font-size:14px;font-weight:700;margin:0;}
+  .info{background:#f0f8fb;border:1px solid #cfe6ef;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.7;margin-top:10px;}
+  .order h2{font-size:16px;margin:0 0 10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+  .badge{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px;background:#fef3c7;color:#92400e;}
+  .badge.product{background:#eef2ff;color:#4a5bd0;}
+  dl{display:grid;grid-template-columns:6.5em 1fr;gap:6px 10px;margin:0;font-size:14px;}
+  dt{color:var(--muted);}
+  dd{margin:0;white-space:pre-wrap;word-break:break-word;}
+  .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:12px;}
+  .img{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fafbfc;text-align:center;font-size:12px;}
+  .img .ph{aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;color:var(--muted);padding:6px;}
+  .img img{display:block;width:100%;aspect-ratio:1/1;object-fit:contain;background:#fff;}
+  .img .cap{display:flex;justify-content:space-between;align-items:center;padding:4px 8px;}
+  .img a{color:var(--accent2);font-weight:700;text-decoration:none;}
+  .empty{text-align:center;color:var(--muted);}
+  #app{display:none;}
+</style>
+</head>
+<body>
+<form class="card" id="login">
+  <h1>ゆるくる工房 注文状況</h1>
+  <p>むにゅっとキーホルダーと名刺入れの注文を確認できます。パスワードを入力してください。</p>
+  <input type="password" id="pw" autocomplete="current-password" placeholder="パスワード" autofocus>
+  <button type="submit" id="btn">見る</button>
+  <div id="msg"></div>
+</form>
+
+<div class="wrap" id="app">
+  <div class="card">
+    <div class="bar">
+      <h1>ゆるくる工房 注文状況</h1>
+      <div class="actions">
+        <button type="button" class="ghost" id="reload">最新の状態にする</button>
+        <button type="button" class="ghost" id="logout">ログアウト</button>
+      </div>
+    </div>
+    <div class="tabs" id="tabs"></div>
+    <p id="summary"></p>
+    <div class="info">お支払いはBOOTHで行われます。この画面では入金の有無を確認できません。</div>
+    <div class="info" id="sampleInfo" style="display:none;">「サンプル」と書かれた注文は、画面確認用の見本です。製作しないでください。</div>
+  </div>
+  <div id="list"></div>
+</div>
+
+<script>
+// パスワード（secret YURUKURU_PASSWORD）をサーバーで確かめ、むにゅっとキーホルダー・名刺入れの注文だけを受け取って表示する。
+// パスワードは sessionStorage に入れる（同じタブで再読み込みしたときは再入力不要）
+const $ = (id) => document.getElementById(id);
+const KEY = 'yurukuru_pw';
+let password = '';
+let orders = [];
+let filter = '';
+const imageCache = new Map();   // fileId → Promise<{ url, name }>
+
+async function api(body){
+  const res = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({ partnerPassword: password }, body)) });
+  return res.json();
+}
+
+function loginMessage(r){
+  if (r.code === 'auth') return 'パスワードが違います';
+  if (r.code === 'unset') return 'パスワードがまだ設定されていません。A-kun Factoryにご連絡ください。';
+  return r.message || '開けませんでした';
+}
+
+async function open(pw, silent){
+  password = pw;
+  $('btn').disabled = true; $('msg').textContent = silent ? '' : '確認中…';
+  try{
+    const r = await api({ action: 'partner_list' });
+    if (r.status === 'ok') {
+      try{ sessionStorage.setItem(KEY, pw); }catch(e){}
+      orders = r.orders || [];
+      $('login').style.display = 'none'; $('app').style.display = 'block';
+      render();
+      $('btn').disabled = false;
+      return;
+    }
+    try{ sessionStorage.removeItem(KEY); }catch(e){}
+    $('msg').textContent = silent ? '' : loginMessage(r);
+  }catch(e){
+    $('msg').textContent = silent ? '' : '通信できませんでした。電波の良いところでもう一度お試しください。';
+  }
+  $('btn').disabled = false;
+}
+
+function fmt(iso){
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso || '');
+  return d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
+const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
+
+function el(tag, attrs, text){
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+/* 商品の切り替え（すべて／商品ごと）と件数 */
+function renderTabs(){
+  const products = [...new Set(orders.map((o) => o.productType))];
+  const labels = {}; orders.forEach((o) => { labels[o.productType] = o.productLabel; });
+  const tabs = $('tabs'); tabs.innerHTML = '';
+  [['', 'すべて'], ...products.map((p) => [p, labels[p]])].forEach(([p, label]) => {
+    const b = el('button', { type: 'button' }, label);
+    if (p === filter) b.className = 'on';
+    b.addEventListener('click', () => { filter = p; render(); });
+    tabs.appendChild(b);
+  });
+  const parts = products.map((p) => labels[p].replace(/^（ゆるくる工房）/, '') + ' ' + orders.filter((o) => o.productType === p).length + '件');
+  $('summary').textContent = '全' + orders.length + '件' + (parts.length ? '（' + parts.join('・') + '）' : '');
+  $('sampleInfo').style.display = orders.some((o) => o.sample) ? 'block' : 'none';
+}
+
+function render(){
+  if (filter && !orders.some((o) => o.productType === filter)) filter = '';
+  renderTabs();
+  const list = $('list'); list.innerHTML = '';
+  const shown = orders.filter((o) => !filter || o.productType === filter);
+  if (!shown.length) { list.appendChild(el('div', { class: 'card empty' }, 'まだ注文はありません。')); return; }
+  for (const o of shown) list.appendChild(orderCard(o));
+}
+
+function orderCard(o){
+  const card = el('div', { class: 'card order' });
+  const h = el('h2', null, o.receiptNo);
+  h.appendChild(el('span', { class: 'badge product' }, o.productLabel.replace(/^（ゆるくる工房）/, '')));
+  if (o.sample) h.appendChild(el('span', { class: 'badge' }, 'サンプル'));
+  card.appendChild(h);
+  const dl = el('dl');
+  const row = (k, v) => { dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', null, v)); };
+  row('受付日時', fmt(o.at));
+  row('商品', o.productLabel);
+  row('お名前', o.name || 'なし');
+  row('金額', yen(o.amount) + '（BOOTHでお支払い）');
+  row('備考', o.note || 'なし');
+  card.appendChild(dl);
+  const imgs = el('div', { class: 'imgs' });
+  for (const im of o.images) imgs.appendChild(imageTile(o, im));
+  if (o.images.length) card.appendChild(imgs);
+  return card;
+}
+
+/* 画像は1枚ずつ読み込む（パスワード付きの POST なので <img src> に直接は書けない） */
+function loadImage(fileId){
+  if (!imageCache.has(fileId)) {
+    imageCache.set(fileId, api({ action: 'partner_image', fileId }).then((r) => {
+      if (r.status !== 'ok') throw new Error(r.message || '');
+      const bin = atob(r.data); const a = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+      return { url: URL.createObjectURL(new Blob([a], { type: r.mimeType })), name: r.name };
+    }).catch((e) => { imageCache.delete(fileId); throw e; }));
+  }
+  return imageCache.get(fileId);
+}
+
+function imageTile(o, im){
+  const tile = el('div', { class: 'img' });
+  const ph = el('div', { class: 'ph' }, '画像を読み込み中…');
+  const label = im.label || '画像';
+  const cap = el('div', { class: 'cap' }); cap.appendChild(el('span', null, label));
+  tile.append(ph, cap);
+  loadImage(im.fileId).then(({ url, name }) => {
+    const img = el('img', { src: url, alt: o.receiptNo + ' ' + label });
+    ph.replaceWith(img);
+    const a = el('a', { href: url, download: name || (o.receiptNo + '_' + label) }, '保存');
+    cap.appendChild(a);
+  }).catch(() => { ph.textContent = '画像を読み込めませんでした'; });
+  return tile;
+}
+
+$('login').addEventListener('submit', (e) => { e.preventDefault(); open($('pw').value, false); });
+$('reload').addEventListener('click', async () => {
+  $('reload').disabled = true;
+  try{
+    const r = await api({ action: 'partner_list' });
+    if (r.status === 'ok') { orders = r.orders || []; render(); }
+    else alert(loginMessage(r));
+  }catch(e){ alert('通信できませんでした。電波の良いところでもう一度お試しください。'); }
+  $('reload').disabled = false;
+});
+$('logout').addEventListener('click', () => {
+  try{ sessionStorage.removeItem(KEY); }catch(e){}
+  location.reload();
+});
+let saved = null; try{ saved = sessionStorage.getItem(KEY); }catch(e){}
+if (saved) open(saved, true);
+</script>
+</body>
+</html>

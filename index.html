@@ -434,6 +434,9 @@ let productType = 'キーホルダー';
 let multiProducts = ['ステッカー','写真入れ替え'];
 let maxQuantity = 6;
 let quantity = 1;
+/* お支払いを BOOTH で受ける商品（決済欄を出さない）。サーバーの config で上書きする。
+   applyProductType() が最初に呼ばれるより前に宣言しておく */
+let boothPayProducts = ['むにゅっとキーホルダー'];
 function isBadge(){ return productType === '缶バッジ'; }
 function isKeychain(){ return productType === 'キーホルダー'; }
 /* ステッカー・写真入れ替え：キーホルダーの片面と同じ切り抜き・出力で、枚数を選べる（裏面・NFCなし） */
@@ -859,7 +862,6 @@ function cardAvailable(){ return !!(appConfig && appConfig.square && appConfig.s
 /* クーポンコードが入っていれば、選んだ支払い方法の代わりにクーポン（0円・決済なし）で送る。照合はサーバー側 */
 function couponCode(){ const el=document.getElementById('couponCode'); return el ? el.value.trim() : ''; }
 /* お支払いを BOOTH で受ける商品（むにゅっとキーホルダー）。決済欄を出さず、画像だけ受け付ける。判定はサーバーでもする */
-let boothPayProducts = ['むにゅっとキーホルダー'];
 function isBoothPay(){ return boothPayProducts.includes(productType); }
 function effectiveMethod(){ return isBoothPay() ? 'booth_later' : (couponCode() ? 'coupon' : paymentMethod); }
 /* 送信ボタンを押せるか（同意済みで、カードが使えないため止めている状態でない。BOOTH払いの商品はカードを使わない） */

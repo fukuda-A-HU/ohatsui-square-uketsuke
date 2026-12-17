@@ -74,7 +74,7 @@ export function buildConfirmationMail(o) {
   const lines = [
     String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',
     '',
-    'A-kun Factory の画像受付フォームから、ご注文を受け付けました。',
+    'A-kun Factory の受付フォームから、ご注文を受け付けました。',
     'ご注文の内容は次のとおりです。',
     '',
     '受付番号：' + o.receiptNo,

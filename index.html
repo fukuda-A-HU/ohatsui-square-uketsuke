@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>A-kun Factory 画像受付フォーム</title>
+<title>A-kun Factory 受付フォーム</title>
 <style>
   :root{
     --accent:#ff6b6b; --accent2:#4aa3c7; --bg:#eef6f4; --card:#ffffff;
@@ -135,7 +135,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1 id="pageTitle">A-kun Factory キーホルダー 画像受付</h1>
+    <h1 id="pageTitle">A-kun Factory キーホルダー 受付フォーム</h1>
     <p id="pageLead">キーホルダーの<b>表面・裏面</b>それぞれの画像をアップロードしてください</p>
   </header>
 
@@ -159,7 +159,7 @@
       <label data-product="写真入れ替え"><input type="radio" name="productType" value="写真入れ替え">
         <span>キーホルダーの写真入れ替え<small>お持ちのキーホルダーに入れる写真（54×72mm）。枚数を選べます</small></span></label>
       <label data-product="むにゅっとキーホルダー"><input type="radio" name="productType" value="むにゅっとキーホルダー">
-        <span>（ゆるくる工房）むにゅっとキーホルダー<small>片面・横向き。当日受付のみ</small></span></label>
+        <span>（ゆるくる工房）むにゅっとキーホルダー<small>片面・横向き。当日受付のみです。</small></span></label>
     </div>
   </div>
 
@@ -496,7 +496,7 @@ function createEditor(){
     }
     if(isWide()){
       q('.preview-label').textContent='完成見本（横向き）';
-      q('.preview-cap').textContent='枠の中の範囲がそのまま送られます';
+      q('.preview-cap').textContent='枠の中の範囲がそのまま送られます。';
       return;
     }
     const item=isKeychain() ? 'キーホルダー' : (productType==='写真入れ替え' ? 'キーホルダーに入れる写真' : 'ステッカー');
@@ -768,7 +768,7 @@ function activeEditors(){ return editors.slice(0, imageCount()); }
 /* 商品・枚数に合わせて、見出し・カードの数・STEP 番号をそろえる */
 function applyProductType(){
   const badge=isBadge(), keychain=isKeychain(), multi=isMulti();
-  document.getElementById('pageTitle').textContent = 'A-kun Factory '+productName()+' 画像受付';
+  document.getElementById('pageTitle').textContent = 'A-kun Factory '+productName()+' 受付フォーム';
   document.getElementById('pageLead').innerHTML = badge
     ? '缶バッジ用の画像をアップロードしてください（<b>片面・円形 Ø58mm</b>）'
     : isWide() ? 'むにゅっとキーホルダー用の画像をアップロードしてください（<b>片面・横向き 400×300dp</b>）'

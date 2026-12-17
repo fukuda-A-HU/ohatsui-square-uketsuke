@@ -157,6 +157,8 @@ async function handleSubmit(data, env) {
   // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
   const phase = currentPhase();
   const email = String(data.email || '').trim();
+  // お名前・ハンドルネームは必須
+  if (!String(data.name || '').trim()) return { status: 'error', code: 'name', message: 'お名前・ハンドルネームを入力してください' };
   // メールアドレスはいつでも必須（受付番号をメールで送るため）
   if (!email) return { status: 'error', code: 'email', message: 'メールアドレスを入力してください' };
   if (!isEmail(email)) return { status: 'error', code: 'email', message: 'メールアドレスの形式が正しくありません' };

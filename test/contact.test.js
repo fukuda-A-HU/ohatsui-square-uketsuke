@@ -32,11 +32,17 @@ test('商品選択の選択肢に説明文がない', () => {
   for (const l of labels) assert.ok(!l.includes('<small'), l);
 });
 
-test('メールアドレスは必須、X アカウントと Discord は任意の欄', () => {
+test('お名前・ハンドルネームとメールアドレスは必須、X アカウント・Discord・備考は任意で「（任意）」は付けない', () => {
+  assert.match(html, /<label>お名前・ハンドルネーム <span class="req">必須<\/span><\/label>\s*<input[^>]*id="buyerName"[^>]*required/);
+  assert.match(html, /<label>メールアドレス <span class="req">必須<\/span><\/label>/);
   assert.match(html, /id="email"[^>]*required/);
+  const formCard = html.slice(html.indexOf('id="formCard"'), html.indexOf('id="payCard"'));
+  assert.ok(!formCard.includes('（任意）'), 'ご注文情報に「（任意）」が残っている');
+  assert.equal((formCard.match(/class="req"/g) || []).length, 2);
+  assert.match(html, /<label>備考・ご要望<\/label>/);
   assert.match(html, /ご入力のメールアドレスに、受付番号をお送りします。/);
-  assert.match(html, /<label>Xアカウント（任意）<\/label>\s*<input[^>]*id="xAccount"/);
-  assert.match(html, /<label>Discordのユーザー名（任意）<\/label>\s*<input[^>]*id="discord"/);
+  assert.match(html, /<label>Xアカウント<\/label>\s*<input[^>]*id="xAccount"/);
+  assert.match(html, /<label>Discordのユーザー名<\/label>\s*<input[^>]*id="discord"/);
   assert.ok(!/id="(xAccount|discord)"[^>]*required/.test(html));
   assert.match(html, /メールが届かなかった場合などには、XかDiscordのDMでご連絡させていただきます。/);
 });
@@ -55,6 +61,9 @@ test('サーバーもメールアドレスがない注文・形式が違う注�
   const open = await (await worker.fetch(new Request('https://example.com/api'), {})).json();
   if (!open.open) return t.skip('受付期間外');
   const base = { productType: 'むにゅっとキーホルダー', name: 'テスト', images: [] };
+  const noName = await submit({ ...base, name: '  ', email: 'a@example.com' });
+  assert.equal(noName.code, 'name');
+  assert.equal(noName.message, 'お名前・ハンドルネームを入力してください');
   const noMail = await submit({ ...base, xAccount: '@akun' });
   assert.equal(noMail.code, 'email');
   assert.equal(noMail.message, 'メールアドレスを入力してください');

@@ -6,9 +6,9 @@ import {
 } from '../worker/config.js';
 import { buildConfirmationMail } from '../worker/mail.js';
 
-test('価格は 2000 円で、事前受付から受け付け、BOOTH 払い・フチなし扱い・枚数は選ばない', () => {
+test('価格は 2000 円で、当日受付のみ、BOOTH 払い・フチなし扱い・枚数は選ばない', () => {
   assert.equal(PRICES['むにゅっとキーホルダー'], 2000);
-  assert.ok(!VENUE_ONLY_PRODUCTS.includes('むにゅっとキーホルダー'));
+  assert.ok(VENUE_ONLY_PRODUCTS.includes('むにゅっとキーホルダー'));
   assert.ok(BOOTH_PAY_PRODUCTS.includes('むにゅっとキーホルダー'));
   assert.ok(NO_BORDER_PRODUCTS.includes('むにゅっとキーホルダー'));
   assert.ok(!MULTI_PRODUCTS.includes('むにゅっとキーホルダー'));

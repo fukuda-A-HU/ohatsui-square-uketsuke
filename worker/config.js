@@ -32,7 +32,8 @@ export const PRODUCT_LABELS = {
 export const NO_BORDER_PRODUCTS = ['缶バッジ', 'むにゅっとキーホルダー'];
 
 // 当日受付（PREORDER_UNTIL 以降）だけで受け付ける商品。事前受付中はフォームに出さず、送られても拒否する
-export const VENUE_ONLY_PRODUCTS = [];
+// ゆるくる工房さんの商品（むにゅっとキーホルダー・名刺入れ）は事前受付中は出さない
+export const VENUE_ONLY_PRODUCTS = ['むにゅっとキーホルダー', '名刺入れ'];
 
 // お支払いを BOOTH で受ける商品。フォームでは決済欄を出さず、Square も通さない（支払い方法「BOOTH（購入待ち）」）。
 // 事前受付中も受け付ける。BOOTH の商品ページは wrangler.jsonc の vars BOOTH_ITEM_URL（空ならボタン・リンクを出さない）

@@ -13,11 +13,11 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const png = 'data:image/png;base64,' + Buffer.from('x').toString('base64');
 const opts = { max: MAX_REFERENCE_IMAGES, maxBytes: 1024 };
 
-test('名刺入れは 3000 円の BOOTH 払いで、事前受付から受け付け、参考画像だけを受け付ける', () => {
+test('名刺入れは 3000 円の BOOTH 払いで、当日受付のみ、参考画像だけを受け付ける', () => {
   assert.equal(PRICES['名刺入れ'], 3000);
   assert.equal(PRODUCT_LABELS['名刺入れ'], '（ゆるくる工房）名刺入れ');
   assert.ok(BOOTH_PAY_PRODUCTS.includes('名刺入れ'));
-  assert.ok(!VENUE_ONLY_PRODUCTS.includes('名刺入れ'));
+  assert.ok(VENUE_ONLY_PRODUCTS.includes('名刺入れ'));
   assert.ok(!HIDDEN_PRODUCTS.includes('名刺入れ'));
   assert.ok(!MULTI_PRODUCTS.includes('名刺入れ'));
   assert.ok(REFERENCE_ONLY_PRODUCTS.includes('名刺入れ'));

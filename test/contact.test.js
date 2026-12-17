@@ -62,7 +62,7 @@ test('Discord のユーザー名をそろえる', () => {
 test('サーバーもメールアドレスがない注文・形式が違う注文を受け付けない', async (t) => {
   const open = await (await worker.fetch(new Request('https://example.com/api'), {})).json();
   if (!open.open) return t.skip('受付期間外');
-  const base = { productType: 'むにゅっとキーホルダー', name: 'テスト', images: [] };
+  const base = { productType: 'キーホルダー', paymentMethod: 'card', name: 'テスト', images: [] };
   const noName = await submit({ ...base, name: '  ', email: 'a@example.com' });
   assert.equal(noName.code, 'name');
   assert.equal(noName.message, 'お名前・ハンドルネームを入力してください');
@@ -100,4 +100,16 @@ test('むにゅっとキーホルダーは塗り足し上下左右 100px 込み�
   assert.match(html, /out\.width=WIDE_SAVE_W; out\.height=WIDE_SAVE_H;/);
   assert.match(html, /\.stage\.landscape\{aspect-ratio:1400\/1100;\}/);
   assert.match(html, /function drawWideFrame\(\)\{\s*const W=canvas\.width, H=canvas\.height, v=WIDE_INSET;/);
+});
+
+test('事前受付中は、ゆるくる工房さんの商品（むにゅっとキーホルダー・名刺入れ）をフォームに出さず、送られても断る', async (t) => {
+  const open = await (await worker.fetch(new Request('https://example.com/api'), {})).json();
+  if (!open.open || open.phase !== 'preorder') return t.skip('事前受付中ではない');
+  const cfg = await submit({ action: 'config' });
+  for (const p of ['むにゅっとキーホルダー', '名刺入れ']) {
+    assert.ok(cfg.unavailableProducts.includes(p), p);
+    const r = await submit({ productType: p, name: 'テスト', email: 'a@example.com', images: [] });
+    assert.equal(r.code, 'preorder', p);
+  }
+  for (const p of ['キーホルダー', 'ステッカー', '写真入れ替え']) assert.ok(!cfg.unavailableProducts.includes(p), p);
 });

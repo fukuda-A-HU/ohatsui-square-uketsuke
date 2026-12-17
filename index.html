@@ -39,8 +39,8 @@
   .stage{position:relative;width:100%;aspect-ratio:60/78;background:#1b2733;border-radius:12px;
     overflow:hidden;touch-action:none;cursor:grab;}
   .stage.circular{aspect-ratio:1/1;max-width:320px;margin:0 auto;}
-  /* むにゅっとキーホルダー：横向き 400×300dp（4:3） */
-  .stage.landscape{aspect-ratio:4/3;}
+  /* むにゅっとキーホルダー：仕上がり 1200×900px（横向き 400×300dp）＋上下左右に塗り足し 100px＝1400×1100px */
+  .stage.landscape{aspect-ratio:1400/1100;}
   /* 缶バッジの表面（Ø58mm）の目安線。切り抜き範囲（正方形）の中央に重ねる */
   .badge-guide{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
     border-radius:50%;border:2px dashed rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.35);pointer-events:none;}
@@ -430,7 +430,12 @@ const BADGE_PRINT_CUT_LINE = true;
 const BADGE_CUT_LINE_PX = 2;   // 線の太さ（287dpi で約 0.18mm）
 /* むにゅっとキーホルダー：横向き 400×300dp（4:3）。印刷に足りる細かさにするため 3 倍の 1200×900px で書き出す */
 const WIDE_DP_W = 400, WIDE_DP_H = 300, WIDE_SCALE = 3;
-const WIDE_OUT_W = WIDE_DP_W * WIDE_SCALE, WIDE_OUT_H = WIDE_DP_H * WIDE_SCALE;
+const WIDE_OUT_W = WIDE_DP_W * WIDE_SCALE, WIDE_OUT_H = WIDE_DP_H * WIDE_SCALE;   // 仕上がり 1200×900px
+/* 塗り足し：仕上がりの外側に上下左右 100px ずつ。保存する画像は 1400×1100px で、仕上がりは (100,100) から 1200×900 */
+const WIDE_BLEED = 100;
+const WIDE_SAVE_W = WIDE_OUT_W + WIDE_BLEED * 2, WIDE_SAVE_H = WIDE_OUT_H + WIDE_BLEED * 2;
+/* 切り抜き枠（塗り足し込み）に対する、仕上がり線の位置の割合 */
+const WIDE_INSET = { fx: WIDE_BLEED / WIDE_SAVE_W, fy: WIDE_BLEED / WIDE_SAVE_H };
 /* 商品タイプ: 'キーホルダー' | '缶バッジ' | 'ステッカー' | '写真入れ替え' | 'むにゅっとキーホルダー' */
 let productType = 'キーホルダー';
 /* 枚数を選べる商品と上限。サーバーの config で上書きする */
@@ -461,7 +466,7 @@ agreeTerms.addEventListener('change',()=>{
 });
 
 const KEYCHAIN_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側が印刷される範囲です。</b>点線の外の暗い部分は印刷で切れるので、顔や文字などは点線より内側に置いてください。点線の位置は「フチあり」「フチなし」で少し変わります。下の<b>完成見本</b>で仕上がりを確認してください。';
-const WIDE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>枠の中がそのまま送られます。</b>下の<b>完成見本</b>で仕上がりを確認してください。';
+const WIDE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の内側が仕上がりの範囲です。</b>点線の外の暗い部分は塗り足しなので、顔や文字などは点線より内側に置いてください。下の<b>完成見本</b>で仕上がりを確認してください。';
 const BADGE_HINT='ドラッグで位置調整、スライダーで拡大縮小できます。<b>点線の丸が缶バッジの表面（Ø58mm）の目安です。</b>丸の外側も少し含めて送信され、点線の位置に切り取り線を入れて印刷します。大事な部分は丸の内側に収めてください。';
 
 /* 画像1枚分のクロップエディタ。カードを template から作って #editors に足す。
@@ -517,7 +522,7 @@ function createEditor(){
     }
     if(isWide()){
       q('.preview-label').textContent='完成見本（横向き）';
-      q('.preview-cap').textContent='枠の中の範囲がそのまま送られます。';
+      q('.preview-cap').textContent='点線の内側の範囲が仕上がりになります。';
       return;
     }
     const item=isKeychain() ? 'キーホルダー' : (productType==='写真入れ替え' ? 'キーホルダーに入れる写真' : 'ステッカー');
@@ -548,9 +553,10 @@ function createEditor(){
       return;
     }
     if(isWide()){
-      // 切り抜いた範囲（横向き 4:3）をそのまま表示
+      // 仕上がりの範囲（点線の内側、横向き 4:3）だけを表示する
+      const v=WIDE_INSET;
       pctx.fillStyle='#ffffff'; pctx.fillRect(0,0,W,H);
-      pctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+      pctx.drawImage(img, sx+sw*v.fx, sy+sh*v.fy, sw*(1-2*v.fx), sh*(1-2*v.fy), 0, 0, W, H);
       return;
     }
 
@@ -602,14 +608,21 @@ function createEditor(){
     ctx.fillText('点線の外は印刷されません', W/2, iy/2);
     ctx.restore();
   }
-  /* むにゅっとキーホルダー：送られる範囲（枠の中すべて）を、ほかのキーホルダーと同じ白の点線で囲んで示す。表示だけで、送信画像には入らない */
+  /* むにゅっとキーホルダー：仕上がり線を、ほかのキーホルダーと同じ白の点線で示し、外側の塗り足しを暗くする。表示だけで、送信画像には入らない */
   function drawWideFrame(){
-    const W=canvas.width, H=canvas.height, m=3, r=10;
-    const path=(x,y,w,h)=>{ ctx.beginPath(); if(ctx.roundRect) ctx.roundRect(x,y,w,h,r); else ctx.rect(x,y,w,h); };
+    const W=canvas.width, H=canvas.height, v=WIDE_INSET;
+    const ix=W*v.fx, iy=H*v.fy, iw=W-ix*2, ih=H-iy*2;
     ctx.save();
+    ctx.fillStyle='rgba(0,0,0,.45)';
+    ctx.beginPath(); ctx.rect(0,0,W,H); ctx.rect(ix,iy,iw,ih); ctx.fill('evenodd');
     ctx.setLineDash([6,4]); ctx.lineWidth=1.5;
-    ctx.strokeStyle='rgba(0,0,0,.5)'; path(m+1,m+1,W-m*2,H-m*2); ctx.stroke();
-    ctx.strokeStyle='rgba(255,255,255,.95)'; path(m,m,W-m*2,H-m*2); ctx.stroke();
+    ctx.strokeStyle='rgba(0,0,0,.5)'; ctx.strokeRect(ix+1,iy+1,iw,ih);
+    ctx.strokeStyle='rgba(255,255,255,.95)'; ctx.strokeRect(ix,iy,iw,ih);
+    ctx.setLineDash([]);
+    const fs=Math.max(9,Math.min(12,Math.floor(iy*0.75)));
+    ctx.font='bold '+fs+'px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle='rgba(255,255,255,.9)';
+    ctx.fillText('点線の外は塗り足しです', W/2, iy/2);
     ctx.restore();
   }
   /* スライダーの最小値：写真全体が点線の内側（缶バッジは枠の内側）に収まる大きさまで小さくできるようにする */
@@ -617,6 +630,7 @@ function createEditor(){
     if(!img||!canvas.width)return;
     let iw=canvas.width, ih=canvas.height;
     if(!isNoBorder()){ const v=visibleInset(mode); iw*=1-2*v.fx; ih*=1-2*v.fy; }
+    else if(isWide()){ iw*=1-2*WIDE_INSET.fx; ih*=1-2*WIDE_INSET.fy; }
     const fit=Math.min(iw/img.width, ih/img.height)/scaleBase;
     let min=Math.min(1, Math.floor(fit*100)/100);
     if(view.scale<min) min=view.scale;
@@ -703,13 +717,13 @@ function createEditor(){
       return out.toDataURL('image/png');
     }
     if(isWide()){
-      // 横向き 400×300dp の枠の中を、3 倍の 1200×900px の PNG で書き出す
+      // 枠の中（塗り足し込み）を 1400×1100px の PNG で書き出す。仕上がりは (100,100) から 1200×900px（400×300dp の 3 倍）
       const out=document.createElement('canvas');
-      out.width=WIDE_OUT_W; out.height=WIDE_OUT_H;
+      out.width=WIDE_SAVE_W; out.height=WIDE_SAVE_H;
       const octx=out.getContext('2d');
-      octx.fillStyle='#ffffff'; octx.fillRect(0,0,WIDE_OUT_W,WIDE_OUT_H);
+      octx.fillStyle='#ffffff'; octx.fillRect(0,0,WIDE_SAVE_W,WIDE_SAVE_H);
       const s=scaleBase*view.scale;
-      octx.drawImage(img, (0-view.x)/s, (0-view.y)/s, canvas.width/s, canvas.height/s, 0, 0, WIDE_OUT_W, WIDE_OUT_H);
+      octx.drawImage(img, (0-view.x)/s, (0-view.y)/s, canvas.width/s, canvas.height/s, 0, 0, WIDE_SAVE_W, WIDE_SAVE_H);
       return out.toDataURL('image/png');
     }
     // フチ設定に関係なく常に塗り足し3mm込み(709×921px, 60×78mm)で書き出す。

@@ -82,3 +82,11 @@ test('むにゅっとキーホルダーの切り抜きにも枠線を描く', ()
   assert.match(html, /else if\(isWide\(\)\) drawWideFrame\(\);/);
   assert.match(html, /function drawWideFrame\(\)\{[\s\S]*?setLineDash\(\[6,4\]\)/);
 });
+
+test('むにゅっとキーホルダーは塗り足し上下左右 100px 込みの 1400×1100px で保存し、点線は仕上がり線', () => {
+  assert.match(html, /const WIDE_BLEED = 100;/);
+  assert.match(html, /const WIDE_DP_W = 400, WIDE_DP_H = 300, WIDE_SCALE = 3;/);
+  assert.match(html, /out\.width=WIDE_SAVE_W; out\.height=WIDE_SAVE_H;/);
+  assert.match(html, /\.stage\.landscape\{aspect-ratio:1400\/1100;\}/);
+  assert.match(html, /function drawWideFrame\(\)\{\s*const W=canvas\.width, H=canvas\.height, v=WIDE_INSET;/);
+});

@@ -428,9 +428,11 @@ const OUT_W_BLEED = Math.round((PRINT_W_MM + BLEED_MM * 2) / 25.4 * DPI); // 60m
 const OUT_H_BLEED = Math.round((PRINT_H_MM + BLEED_MM * 2) / 25.4 * DPI); // 78mm → 921px
 /* フチあり印刷の白フチ幅(mm)。54×72mmの印画範囲の上下左右に均一に付く（SELPHY Photo Layoutのプレビューで3.6〜3.7mm） */
 const FUCHI_MM = 3.7;
-/* 印刷アプリは仕上がり54×72mmの画像をSELPHY Photo Layoutに渡す。SELPHYはそれを少し拡大して置くので、
-   仕上がりの端がこの幅(mm)だけ切れる。2026-12-13 iPhoneのプレビューで測った値から換算した目安（実機の印刷では未確認） */
-const SELPHY_CUT_MM = { 'フチなし':{x:0.7, y:0.9}, 'フチあり':{x:1.7, y:0.9} };
+/* 印刷アプリは仕上がり54×72mmの画像をSELPHY Photo Layoutに渡す。仕上がりの端がSELPHYでこの幅(mm)だけ切れる。
+   2026-12-17 に、目盛りを描いた画像を印刷アプリから送り、iPhoneの印刷直前のプレビューで測った値：
+   フチなしは仕上がりがそのまま全部出る（切れない）。フチありは左右だけ 0.9mm ずつ切れる（上下は切れない）。
+   実機の印刷物では未確認 */
+const SELPHY_CUT_MM = { 'フチなし':{x:0, y:0}, 'フチあり':{x:0.9, y:0} };
 /* 切り抜き枠（60×78mm）に対する、印刷で見える範囲の内側への幅の割合。mode は画像ごとの 'フチあり' | 'フチなし' */
 function visibleInset(mode){
   const c=SELPHY_CUT_MM[mode]||SELPHY_CUT_MM['フチなし'];

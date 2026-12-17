@@ -74,7 +74,9 @@ export function buildConfirmationMail(o) {
   const lines = [
     String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',
     '',
-    'A-kun Factory の受付フォームから、ご注文を受け付けました。',
+    o.method === 'booth_later'
+      ? 'A-kun Factory の受付フォームで、画像を受け付けました。'
+      : 'A-kun Factory の受付フォームから、ご注文を受け付けました。',
     'ご注文の内容は次のとおりです。',
     '',
     '受付番号：' + o.receiptNo,
@@ -90,13 +92,16 @@ export function buildConfirmationMail(o) {
     lines.push('お支払い金額：' + yen(o.amount) + '（未払い）');
   } else if (o.method === 'coupon') {
     lines.push('お支払い方法：クーポン（お支払いはありません）');
+  } else if (o.method === 'booth_later') {
+    lines.push('お支払い方法：BOOTH');
+    lines.push('お支払い金額：' + yen(o.amount) + '（BOOTHでお支払い）');
   } else {
     lines.push('お支払い方法：BOOTH（ご注文済み）');
     lines.push('BOOTHの注文番号：' + String(o.orderId || '').trim());
   }
   if (o.note) lines.push('備考：' + o.note);
   lines.push('');
-  if (o.phase === 'preorder') {
+  if (o.phase === 'preorder' && o.method !== 'booth_later') {
     lines.push('事前受付のご注文は、前日までに印刷してご用意します。');
     lines.push('お受け取り：' + PICKUP_NOTE);
     lines.push('');
@@ -107,11 +112,20 @@ export function buildConfirmationMail(o) {
   } else if (o.method === 'booth') {
     lines.push('BOOTHのご注文と照合して製作します。');
     lines.push('');
+  } else if (o.method === 'booth_later') {
+    lines.push('まだ購入は完了していません。次の手順でBOOTHから購入してください。');
+    lines.push('1. BOOTHの商品ページを開いて購入する');
+    if (o.boothItemUrl) lines.push('   ' + o.boothItemUrl);
+    lines.push('2. BOOTHのメッセージで受付番号を送る');
+    lines.push('3. 入金を確認したら製作を始めます。');
+    lines.push('商品は匿名配送（あんしんBOOTHパック）でお届けします。');
+    lines.push('');
   }
   lines.push('このメールは、受付フォームから送信したときに自動でお送りしています。');
   lines.push('');
   lines.push(MAIL_FROM_NAME);
-  return { subject: '【A-kun Factory】ご注文を受け付けました（受付番号 ' + o.receiptNo + '）', body: lines.join('\n') };
+  const what = o.method === 'booth_later' ? '画像' : 'ご注文';
+  return { subject: '【A-kun Factory】' + what + 'を受け付けました（受付番号 ' + o.receiptNo + '）', body: lines.join('\n') };
 }
 
 // ───────────── /gmail（Gmail をつなぐ管理ページ。ADMIN_PASSWORD で守る） ─────────────

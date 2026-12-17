@@ -121,6 +121,16 @@
     font-size:13.5px;margin-bottom:16px;}
   .phase-banner b{color:var(--accent2);}
   .req-or{color:var(--accent);font-size:12px;font-weight:700;}
+  #boothPayWrap{background:#f9fafb;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;
+    font-size:13.5px;line-height:1.6;}
+  #boothPayWrap p{margin:0 0 6px;}
+  #boothPayWrap p:last-child{margin-bottom:0;}
+  .booth-warn{background:#fef3c7;color:#92400e;border-radius:8px;padding:10px;margin-top:12px;font-size:13.5px;line-height:1.6;text-align:left;}
+  .booth-steps{margin:10px 0 0;padding-left:22px;text-align:left;font-size:14px;line-height:1.8;}
+  .booth-link{display:flex;align-items:center;justify-content:center;min-height:48px;margin-top:12px;border-radius:12px;
+    background:#fc4d50;color:#fff;font-weight:700;text-decoration:none;}
+  .copy-btn{min-height:44px;padding:8px 14px;margin-top:6px;border:1px solid var(--line);border-radius:8px;background:#fff;
+    color:var(--text);font-size:13px;cursor:pointer;}
   #nfcCard .nfc-title{font-size:18px;font-weight:700;margin:0 0 6px;line-height:1.35;}
   #nfcCard .nfc-lead{margin:0 0 14px;font-size:14px;line-height:1.6;}
   #nfcCard .nfc-steps{display:grid;gap:10px;}
@@ -159,7 +169,7 @@
       <label data-product="写真入れ替え"><input type="radio" name="productType" value="写真入れ替え">
         <span>キーホルダーの写真入れ替え<small>お持ちのキーホルダーに入れる写真（54×72mm）。枚数を選べます</small></span></label>
       <label data-product="むにゅっとキーホルダー"><input type="radio" name="productType" value="むにゅっとキーホルダー">
-        <span>（ゆるくる工房）むにゅっとキーホルダー<small>片面・横向き。当日受付のみです。</small></span></label>
+        <span>（ゆるくる工房）むにゅっとキーホルダー<small>片面・横向き。お支払いはBOOTHで行います。</small></span></label>
     </div>
   </div>
 
@@ -254,6 +264,13 @@
       <p id="cardBrands">使えるカードはVisaとMastercardのみです。</p>
       <div id="card-container"></div>
       <p class="field-note" id="cardStatus">カード入力欄を読み込み中…</p>
+    </div>
+
+    <div id="boothPayWrap" style="display:none;">
+      <p><b>お支払いはBOOTHで行います</b></p>
+      <p>このフォームでは画像だけを受け付けます。</p>
+      <p>受付すると受付番号が表示されます。BOOTHで購入した後、BOOTHのメッセージで受付番号をお知らせください。</p>
+      <p>商品は匿名配送（あんしんBOOTHパック）でお届けします。</p>
     </div>
 
     <div id="orderIdWrap" style="display:none;">
@@ -435,7 +452,7 @@ const submitBtn=document.getElementById('submitBtn');
 const agreeTerms=document.getElementById('agreeTerms');
 const termsAgreeLabel=document.getElementById('termsAgreeLabel');
 agreeTerms.addEventListener('change',()=>{
-  submitBtn.disabled=!agreeTerms.checked || submitBtn.dataset.blocked==='1';
+  updateSubmitEnabled();
   termsAgreeLabel.classList.toggle('done',agreeTerms.checked);
 });
 
@@ -841,7 +858,15 @@ function cardAvailable(){ return !!(appConfig && appConfig.square && appConfig.s
 
 /* クーポンコードが入っていれば、選んだ支払い方法の代わりにクーポン（0円・決済なし）で送る。照合はサーバー側 */
 function couponCode(){ const el=document.getElementById('couponCode'); return el ? el.value.trim() : ''; }
-function effectiveMethod(){ return couponCode() ? 'coupon' : paymentMethod; }
+/* お支払いを BOOTH で受ける商品（むにゅっとキーホルダー）。決済欄を出さず、画像だけ受け付ける。判定はサーバーでもする */
+let boothPayProducts = ['むにゅっとキーホルダー'];
+function isBoothPay(){ return boothPayProducts.includes(productType); }
+function effectiveMethod(){ return isBoothPay() ? 'booth_later' : (couponCode() ? 'coupon' : paymentMethod); }
+/* 送信ボタンを押せるか（同意済みで、カードが使えないため止めている状態でない。BOOTH払いの商品はカードを使わない） */
+function updateSubmitEnabled(){
+  if(submitBtn.textContent==='送信済み') return;
+  submitBtn.disabled=!agreeTerms.checked || (submitBtn.dataset.blocked==='1' && !isBoothPay());
+}
 
 function updatePayUI(){
   const priceLabel=document.getElementById('priceLabel');
@@ -852,14 +877,21 @@ function updatePayUI(){
   document.getElementById('qtyNote').textContent = (unit!=null ? '1枚 '+yen(unit)+'・' : '')+maxQuantity+'枚まで';
   document.getElementById('priceNote').textContent = (isMulti() && unit!=null && method!=='coupon' && method!=='booth')
     ? '1枚 '+yen(unit)+' × '+quantity+'枚' : '';
-  priceLabel.textContent = method==='coupon' ? yen(0)+'（クーポン）' : (method==='booth' ? 'BOOTHでお支払い済み' : (price!=null ? yen(price) : '—'));
-  document.getElementById('paymentModes').style.display = method==='coupon' ? 'none' : '';
+  priceLabel.textContent = method==='coupon' ? yen(0)+'（クーポン）'
+    : method==='booth' ? 'BOOTHでお支払い済み'
+    : method==='booth_later' ? (price!=null ? yen(price)+'（BOOTHでお支払い）' : 'BOOTHでお支払い')
+    : (price!=null ? yen(price) : '—');
+  document.getElementById('paymentModes').style.display = (method==='coupon' || method==='booth_later') ? 'none' : '';
+  document.getElementById('couponWrap').style.display = method==='booth_later' ? 'none' : '';
   document.getElementById('cardWrap').style.display = method==='card' ? 'block' : 'none';
   document.getElementById('orderIdWrap').style.display = method==='booth' ? 'block' : 'none';
+  document.getElementById('boothPayWrap').style.display = method==='booth_later' ? 'block' : 'none';
   if(submitBtn.textContent!=='送信済み'){
     submitBtn.textContent = method==='coupon' ? 'クーポンで送信する'
+      : method==='booth_later' ? '画像を送って受付する'
       : (method==='card' && price!=null ? yen(price)+' を支払って送信する' : 'この画像で送信する');
   }
+  updateSubmitEnabled();
 }
 document.getElementById('couponCode').addEventListener('input',updatePayUI);
 document.querySelectorAll('input[name="paymentMethod"]').forEach(r=>{
@@ -929,7 +961,7 @@ function applyPhase(){
   if(isPreorder){
     const until = appConfig && appConfig.preorderUntil ? fmtJst(appConfig.preorderUntil) : '';
     banner.innerHTML = '<b>ただいま事前受付中です</b>'+(until ? '（'+until+' まで）' : '')+'<br>'
-      + '事前受付は<b>クレジットカード払いのみ</b>です。<b>メールアドレスかXアカウントのどちらか</b>をご入力ください。';
+      + '事前受付は<b>クレジットカード払いのみ</b>です（むにゅっとキーホルダーはBOOTHでのお支払いです）。<b>メールアドレスかXアカウントのどちらか</b>をご入力ください。';
     banner.style.display='block';
     if(paymentMethod!=='card'){
       paymentMethod='card';
@@ -950,7 +982,6 @@ function disableCardOption(msg){
   if(isPreorder){
     // 事前受付はカードのみなので、カードが使えなければ送信できない
     cardStatus.textContent=msg+'（事前受付はカード払いのみのため、いまは送信できません）';
-    submitBtn.disabled=true;
     submitBtn.dataset.blocked='1';
     updatePayUI();
     return;
@@ -987,6 +1018,7 @@ async function initPayments(){
     return;
   }
   if(Array.isArray(appConfig.multiProducts)) multiProducts=appConfig.multiProducts;
+  if(Array.isArray(appConfig.boothPayProducts)) boothPayProducts=appConfig.boothPayProducts;
   if(appConfig.maxQuantity>=1) maxQuantity=appConfig.maxQuantity;
   isPreorder = appConfig.phase==='preorder';
   applyProductType();
@@ -1016,7 +1048,38 @@ function newIdempotencyKey(){
   return Date.now().toString(36)+Math.random().toString(36).slice(2);
 }
 
+/* BOOTH で支払う商品の受付完了。受付番号と、BOOTH で購入する手順を出す */
+function showBoothDone(res){
+  statusBox.className='ok';
+  let html='✓ 受付が完了しました。';
+  html+='<div class="receipt">受付番号<div class="no" id="doneReceiptNo"></div>';
+  html+='<button type="button" class="copy-btn" id="copyReceiptBtn">受付番号をコピー</button>';
+  html+='<div class="booth-warn">まだ購入は完了していません。次の手順でBOOTHから購入してください。</div>';
+  html+='<ol class="booth-steps"><li>BOOTHの商品ページを開いて購入する</li><li>BOOTHのメッセージで受付番号を送る</li><li>入金を確認したら製作を始めます。</li></ol>';
+  html+='<p class="field-note" style="text-align:left;">商品は匿名配送（あんしんBOOTHパック）でお届けします。</p>';
+  html+='</div>';
+  if(res.mailSent) html+='<p class="field-note" style="margin-top:10px;">ご入力いただいたメールアドレスに、<br>受付番号とBOOTHでの購入手順をお送りしました。</p>';
+  statusBox.innerHTML=html;
+  document.getElementById('doneReceiptNo').textContent=res.receiptNo;
+  const url=String(res.boothItemUrl||'');
+  if(/^https:\/\//.test(url)){
+    const a=document.createElement('a');
+    a.className='booth-link'; a.href=url; a.target='_blank'; a.rel='noopener';
+    a.textContent='BOOTHの商品ページを開く';
+    statusBox.querySelector('.booth-steps').after(a);
+  }
+  const copyBtn=document.getElementById('copyReceiptBtn');
+  copyBtn.addEventListener('click',async()=>{
+    try{ await navigator.clipboard.writeText(res.receiptNo); copyBtn.textContent='コピーしました'; }
+    catch(e){ copyBtn.textContent='コピーできませんでした'; }
+  });
+  submitBtn.textContent='送信済み';
+  submitBtn.disabled=true;
+  document.getElementById('newOrderBtn').style.display='block';
+}
+
 function showDone(res){
+  if(res.paymentMethod==='booth_later'){ showBoothDone(res); return; }
   statusBox.className='ok';
   let html='✓ 送信が完了しました！<br>ご注文ありがとうございます。';
   html+='<div class="receipt">受付番号<div class="no">'+res.receiptNo+'</div>';
@@ -1066,7 +1129,7 @@ submitBtn.addEventListener('click',async()=>{
   if(method==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
   if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}
   if(xRaw && !xAccount){alert('Xアカウントの形式が正しくありません（例：@akun）');return;}
-  if(isPreorder && method!=='card' && method!=='coupon'){alert('事前受付はクレジットカード払いのみです');return;}
+  if(isPreorder && method!=='card' && method!=='coupon' && method!=='booth_later'){alert('事前受付はクレジットカード払いのみです');return;}
   if(isPreorder && !email && !xAccount){alert('事前受付では、メールアドレスかXアカウントのどちらかを入力してください');return;}
   if(!ENDPOINT_URL){alert('送信先が未設定です。管理者にお問い合わせください。');return;}
   if(method==='card' && !cardAvailable()){alert('カード決済が使えません。現金またはBOOTHをお選びください。');return;}

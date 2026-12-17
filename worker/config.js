@@ -28,7 +28,17 @@ export const PRODUCT_LABELS = { 'むにゅっとキーホルダー': '（ゆる�
 export const NO_BORDER_PRODUCTS = ['缶バッジ', 'むにゅっとキーホルダー'];
 
 // 当日受付（PREORDER_UNTIL 以降）だけで受け付ける商品。事前受付中はフォームに出さず、送られても拒否する
-export const VENUE_ONLY_PRODUCTS = ['むにゅっとキーホルダー'];
+export const VENUE_ONLY_PRODUCTS = [];
+
+// お支払いを BOOTH で受ける商品。フォームでは決済欄を出さず、Square も通さない（支払い方法「BOOTH（購入待ち）」）。
+// 事前受付中も受け付ける。BOOTH の商品ページは wrangler.jsonc の vars BOOTH_ITEM_URL（空ならボタン・リンクを出さない）
+export const BOOTH_PAY_PRODUCTS = ['むにゅっとキーホルダー'];
+
+/** BOOTH の商品ページ。https の URL だけ使う（ほかは空） */
+export function boothItemUrl(env) {
+  const u = String((env && env.BOOTH_ITEM_URL) || '').trim();
+  return /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '';
+}
 
 // 枚数を選べる商品（価格は1枚あたり）と、1回の注文で選べる枚数の上限
 export const MULTI_PRODUCTS = ['ステッカー', '写真入れ替え'];
@@ -52,7 +62,10 @@ export const SQUARE_IDS = {
   production: { appId: 'sq0idp-ufzNw4oixb1HQUKQ-cAzbA', locationId: 'LPHTTCPGJ9DKC' },
 };
 
-export const PAYMENT_LABELS = { card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み', coupon: 'クーポン（無料）' };
+export const PAYMENT_LABELS = {
+  card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み', coupon: 'クーポン（無料）',
+  booth_later: 'BOOTH（購入待ち）',
+};
 export const PHASE_LABELS = { preorder: '事前受付', venue: '当日受付' };
 
 export const IMAGE_MAX_BYTES = 15 * 1024 * 1024; // 1枚あたりの上限

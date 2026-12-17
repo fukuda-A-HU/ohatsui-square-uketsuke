@@ -19,7 +19,7 @@ import closedHtml from '../closed.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
   IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
-  PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS,
+  PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS, BOOTH_PAY_PRODUCTS, boothItemUrl,
 } from './config.js';
 import {
   json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, toBase64, collectImages, summarizeModes, orderImages,
@@ -102,6 +102,8 @@ function publicConfig(env) {
     productLabels: PRODUCT_LABELS,
     unavailableProducts: unavailableProducts(),
     multiProducts: MULTI_PRODUCTS,
+    boothPayProducts: BOOTH_PAY_PRODUCTS,
+    boothItemUrl: boothItemUrl(env),
     maxQuantity: MAX_QUANTITY,
     openUntil: OPEN_UNTIL.toISOString(),
     phase: currentPhase(),
@@ -132,7 +134,11 @@ async function handleSubmit(data, env) {
     return { status: 'error', code: 'preorder', message: (PRODUCT_LABELS[productType] || productType) + 'は当日受付（開場後）のみです' };
   }
   const multi = MULTI_PRODUCTS.includes(productType); // 枚数を選べる商品
-  const method = ['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '';
+  // BOOTH で支払う商品は、送られた支払い方法に関係なく「BOOTH（購入待ち）」。ほかの商品では選べない
+  // （1回の注文は1商品なので、BOOTH 払いの商品とほかの商品が同じ注文に混ざることはない）
+  const boothPay = BOOTH_PAY_PRODUCTS.includes(productType);
+  const method = boothPay ? 'booth_later'
+    : (['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '');
   if (!method) return { status: 'error', message: '支払い方法を選んでください' };
 
   // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
@@ -147,7 +153,9 @@ async function handleSubmit(data, env) {
     return { status: 'error', code: 'coupon', message: 'クーポンコードが正しくありません' };
   }
   if (phase === 'preorder') {
-    if (method !== 'card' && method !== 'coupon') return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
+    if (method !== 'card' && method !== 'coupon' && method !== 'booth_later') {
+      return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
+    }
     if (!email && !xAccount) return { status: 'error', code: 'preorder', message: '事前受付では、メールアドレスかXアカウントのどちらかを入力してください' };
   }
   if (method === 'booth' && !String(data.orderId || '').trim()) return { status: 'error', message: 'BOOTHの注文番号を入力してください' };
@@ -212,7 +220,8 @@ async function handleSubmit(data, env) {
     quantity, images: JSON.stringify(images.map((im) => ({ id: im.id, label: im.label, mode: im.mode }))),
     payment_method: PAYMENT_LABELS[method], amount: method === 'booth' ? null : amount,
     square_payment_id: payment ? payment.id : '',
-    payment_status: payment ? payment.status : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : '')),
+    payment_status: payment ? payment.status
+      : (method === 'cash' ? '未収' : (method === 'coupon' ? '無料' : (method === 'booth_later' ? '購入待ち' : ''))),
     square_receipt: payment ? (payment.receipt_url || '') : '',
     x_account: xAccount, phase: PHASE_LABELS[phase],
   };
@@ -234,7 +243,7 @@ async function handleSubmit(data, env) {
       const mail = buildConfirmationMail({
         name, receiptNo, productType, mode, quantity: multi ? quantity : 0, method, amount, orderId,
         receiptUrl: payment ? (payment.receipt_url || '') : '',
-        note, phase,
+        note, phase, boothItemUrl: boothItemUrl(env),
       });
       await sendMail(env, email, mail.subject, mail.body);
       mailSent = true;
@@ -249,6 +258,7 @@ async function handleSubmit(data, env) {
     amount: method === 'booth' ? 0 : amount,
     paymentStatus: payment ? payment.status : '',
     receiptUrl: payment ? (payment.receipt_url || '') : '',
+    boothItemUrl: method === 'booth_later' ? boothItemUrl(env) : '',
   };
 }
 
@@ -280,14 +290,16 @@ async function adminList(env) {
     images: orderImages(r), quantity: Number(r.quantity) || 1,
     xAccount: r.x_account, phase: r.phase, event: r.event,
   }));
-  // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み
+  // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み。
+  // BOOTH（購入待ち）は BOOTH 側で確かめるので、ここでは確認できない（null）
   let oldest = null;
   for (const o of orders) { const d = new Date(o.at); if (!isNaN(d) && (!oldest || d < oldest)) oldest = d; }
   const known = orders.length
     ? await paidByReference(env, oldest ? new Date(oldest.getTime() - 24 * 3600 * 1000) : null)
     : { ok: true, paid: {} };
   for (const o of orders) {
-    o.paid = (o.payment === PAYMENT_LABELS.booth || o.payment === PAYMENT_LABELS.coupon) ? true : (known.ok ? !!known.paid[o.receiptNo] : null);
+    o.paid = (o.payment === PAYMENT_LABELS.booth || o.payment === PAYMENT_LABELS.coupon) ? true
+      : (o.payment === PAYMENT_LABELS.booth_later ? null : (known.ok ? !!known.paid[o.receiptNo] : null));
   }
   return { status: 'ok', orders, squareOk: known.ok, squareError: known.ok ? '' : known.message };
 }

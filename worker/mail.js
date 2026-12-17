@@ -99,6 +99,7 @@ export function buildConfirmationMail(o) {
     lines.push('お支払い方法：BOOTH（ご注文済み）');
     lines.push('BOOTHの注文番号：' + String(o.orderId || '').trim());
   }
+  if (o.referenceCount) lines.push('参考画像：' + o.referenceCount + '枚');
   if (o.note) lines.push('備考：' + o.note);
   lines.push('');
   if (o.phase === 'preorder' && o.method !== 'booth_later') {

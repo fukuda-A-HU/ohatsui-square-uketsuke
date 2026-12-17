@@ -19,10 +19,14 @@ export const PRICES = {
   'ステッカー': 200, // キーホルダーの表面と同じ 54×72mm の画像（裏面・NFCなし）。1枚あたり
   '写真入れ替え': 200, // キーホルダーの写真入れ替え用。ステッカーと同じ大きさ。1枚あたり
   'むにゅっとキーホルダー': 2000, // （ゆるくる工房）むにゅっとキーホルダー。画像1枚：1400×1100px（仕上がり 400×300dp＝1200×900px＋塗り足し上下左右 100px）
+  '名刺入れ': 3000, // （ゆるくる工房）名刺入れ。印刷する画像はなく、参考画像だけを受け付ける
 };
 
 // フォームに出す商品名（PRICES のキーと違うものだけ）
-export const PRODUCT_LABELS = { 'むにゅっとキーホルダー': '（ゆるくる工房）むにゅっとキーホルダー' };
+export const PRODUCT_LABELS = {
+  'むにゅっとキーホルダー': '（ゆるくる工房）むにゅっとキーホルダー',
+  '名刺入れ': '（ゆるくる工房）名刺入れ',
+};
 
 // 画像1枚で、フチあり／フチなしを選ばない商品
 export const NO_BORDER_PRODUCTS = ['缶バッジ', 'むにゅっとキーホルダー'];
@@ -32,13 +36,23 @@ export const VENUE_ONLY_PRODUCTS = [];
 
 // お支払いを BOOTH で受ける商品。フォームでは決済欄を出さず、Square も通さない（支払い方法「BOOTH（購入待ち）」）。
 // 事前受付中も受け付ける。BOOTH の商品ページは wrangler.jsonc の vars BOOTH_ITEM_URL（空ならボタン・リンクを出さない）
-export const BOOTH_PAY_PRODUCTS = ['むにゅっとキーホルダー'];
+export const BOOTH_PAY_PRODUCTS = ['むにゅっとキーホルダー', '名刺入れ'];
 
-/** BOOTH の商品ページ。https の URL だけ使う（ほかは空） */
-export function boothItemUrl(env) {
-  const u = String((env && env.BOOTH_ITEM_URL) || '').trim();
+// BOOTH の商品ページを入れる wrangler.jsonc の vars の名前（商品ごとに別ページ）
+export const BOOTH_ITEM_URL_VARS = { 'むにゅっとキーホルダー': 'BOOTH_ITEM_URL', '名刺入れ': 'BOOTH_ITEM_URL_MEISHI' };
+
+/** BOOTH の商品ページ。https の URL だけ使う（ほかは空）。商品を省くとむにゅっとキーホルダーのページ */
+export function boothItemUrl(env, productType = 'むにゅっとキーホルダー') {
+  const name = BOOTH_ITEM_URL_VARS[productType];
+  const u = String((name && env && env[name]) || '').trim();
   return /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '';
 }
+
+// 参考画像（印刷には使わず、製作の参考にする画像）を送れる商品と、1回の注文で送れる枚数の上限
+export const REFERENCE_IMAGE_PRODUCTS = ['むにゅっとキーホルダー', '名刺入れ'];
+// 参考画像だけを受け付ける商品（切り抜く画像はなく、参考画像が1枚以上必要）
+export const REFERENCE_ONLY_PRODUCTS = ['名刺入れ'];
+export const MAX_REFERENCE_IMAGES = 5;
 
 // 枚数を選べる商品（価格は1枚あたり）と、1回の注文で選べる枚数の上限
 export const MULTI_PRODUCTS = ['ステッカー', '写真入れ替え'];

@@ -20,9 +20,10 @@ import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
   IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
   PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS, BOOTH_PAY_PRODUCTS, boothItemUrl,
+  REFERENCE_IMAGE_PRODUCTS, REFERENCE_ONLY_PRODUCTS, MAX_REFERENCE_IMAGES,
 } from './config.js';
 import {
-  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, normalizeDiscord, toBase64, collectImages, summarizeModes, orderImages,
+  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, normalizeDiscord, toBase64, collectImages, collectReferenceImages, summarizeModes, orderImages,
 } from './lib.js';
 import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
@@ -104,6 +105,9 @@ function publicConfig(env) {
     multiProducts: MULTI_PRODUCTS,
     boothPayProducts: BOOTH_PAY_PRODUCTS,
     boothItemUrl: boothItemUrl(env),
+    referenceImageProducts: REFERENCE_IMAGE_PRODUCTS,
+    referenceOnlyProducts: REFERENCE_ONLY_PRODUCTS,
+    maxReferenceImages: MAX_REFERENCE_IMAGES,
     maxQuantity: MAX_QUANTITY,
     openUntil: OPEN_UNTIL.toISOString(),
     phase: currentPhase(),
@@ -166,12 +170,18 @@ async function handleSubmit(data, env) {
   if (method === 'booth' && !String(data.orderId || '').trim()) return { status: 'error', message: 'BOOTHの注文番号を入力してください' };
   if (method === 'card' && !data.sourceId) return { status: 'error', message: 'カード情報が読み取れませんでした' };
 
-  // 画像（1枚ごとにフチあり／フチなし）。枚数ぶんの金額になる
-  const collected = collectImages(data, productType, {
+  // 画像（1枚ごとにフチあり／フチなし）。枚数ぶんの金額になる。参考画像だけの商品（名刺入れ）には切り抜く画像がない
+  const referenceOnly = REFERENCE_ONLY_PRODUCTS.includes(productType);
+  const collected = referenceOnly ? { images: [] } : collectImages(data, productType, {
     multi, noBorder: NO_BORDER_PRODUCTS.includes(productType), maxQuantity: MAX_QUANTITY, maxBytes: IMAGE_MAX_BYTES,
   });
   if (collected.error) return { status: 'error', message: collected.error };
-  const quantity = collected.images.length;
+  // 参考画像（印刷には使わない）。送れない商品では無視する
+  const refs = REFERENCE_IMAGE_PRODUCTS.includes(productType)
+    ? collectReferenceImages(data, { required: referenceOnly, max: MAX_REFERENCE_IMAGES, maxBytes: IMAGE_MAX_BYTES })
+    : { images: [] };
+  if (refs.error) return { status: 'error', message: refs.error };
+  const quantity = referenceOnly ? 1 : collected.images.length;
   if (multi && data.quantity != null && Number(data.quantity) !== quantity) {
     return { status: 'error', message: '枚数と画像の数が合っていません。ページを読み込み直してもう一度お試しください' };
   }
@@ -184,7 +194,7 @@ async function handleSubmit(data, env) {
   const note = String(data.note || '').slice(0, 2000);
 
   // 1) 画像を先に保存（決済が失敗したら消す）
-  const images = collected.images.map((im) => ({ ...im, id: receiptNo + '-' + im.suffix }));
+  const images = [...collected.images, ...refs.images].map((im) => ({ ...im, id: receiptNo + '-' + im.suffix }));
   const removeImages = () => env.IMAGES.delete(images.map((im) => im.id)).catch(() => {});
   try {
     for (const im of images) {
@@ -262,7 +272,7 @@ async function handleSubmit(data, env) {
       const mail = buildConfirmationMail({
         name, receiptNo, productType, mode, quantity: multi ? quantity : 0, method, amount, orderId,
         receiptUrl: payment ? (payment.receipt_url || '') : '',
-        note, phase, boothItemUrl: boothItemUrl(env),
+        note, phase, boothItemUrl: boothItemUrl(env, productType), referenceCount: refs.images.length,
       });
       await sendMail(env, email, mail.subject, mail.body);
       mailSent = true;
@@ -277,7 +287,7 @@ async function handleSubmit(data, env) {
     amount: method === 'booth' ? 0 : amount,
     paymentStatus: payment ? payment.status : '',
     receiptUrl: payment ? (payment.receipt_url || '') : '',
-    boothItemUrl: method === 'booth_later' ? boothItemUrl(env) : '',
+    boothItemUrl: method === 'booth_later' ? boothItemUrl(env, productType) : '',
   };
 }
 

@@ -28,7 +28,9 @@
     // （空にすると、つないだアカウントから送る）
     "MAIL_FROM": "a-kun@vsnap.jp",
     // むにゅっとキーホルダー（BOOTH 払い）の BOOTH 商品ページ。https の URL を入れる。空なら完了画面・メールにボタンとリンクを出さない
-    "BOOTH_ITEM_URL": ""
+    "BOOTH_ITEM_URL": "",
+    // 名刺入れ（BOOTH 払い）の BOOTH 商品ページ。決まり方は BOOTH_ITEM_URL と同じ
+    "BOOTH_ITEM_URL_MEISHI": ""
   },
   // 先に Cloudflare DNS の print-form の CNAME（旧 GitHub Pages 向け）を消してからデプロイする
   "routes": [

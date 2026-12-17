@@ -141,6 +141,25 @@ export function collectImages(data, productType, { multi, noBorder = productType
   return { images };
 }
 
+/**
+ * 参考画像（印刷には使わず、製作の参考にする画像）を保存する形のリストにする。suffix は R1, R2, …、label は「参考1」…
+ * required なら1枚以上必要。返り値は { images: [{ suffix, label, mode: '', type, bytes }] } か { error }
+ */
+export function collectReferenceImages(data, { required = false, max, maxBytes }) {
+  const list = Array.isArray(data.referenceImages) ? data.referenceImages : [];
+  if (required && list.length < 1) return { error: '参考画像を1枚以上選んでください' };
+  if (list.length > max) return { error: '参考画像は ' + max + ' 枚までです' };
+  const images = [];
+  for (let i = 0; i < list.length; i++) {
+    const label = '参考' + (i + 1);
+    const img = decodeDataUrl(list[i]);
+    if (!img) return { error: label + 'の画像が読み取れません' };
+    if (img.bytes.length > maxBytes) return { error: label + 'の画像が大きすぎます' };
+    images.push({ suffix: 'R' + (i + 1), label, mode: '', type: img.type, bytes: img.bytes });
+  }
+  return { images };
+}
+
 /** フチの指定を1行にまとめる。全部同じならその値、違えば「表：フチあり／裏：フチなし」 */
 export function summarizeModes(images) {
   const modes = [...new Set(images.map((im) => im.mode))];

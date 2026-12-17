@@ -581,6 +581,7 @@ function createEditor(){
     const s=scaleBase*view.scale;
     ctx.drawImage(img, view.x, view.y, img.width*s, img.height*s);
     if(!isNoBorder()) drawBleedOverlay();
+    else if(isWide()) drawWideFrame();
     drawPreview();
   }
   /* 印刷で見える範囲の外（塗り足し3mm＋SELPHYで切れる分）を暗くし、境目を点線で示す。表示だけで、送信画像には入らない */
@@ -599,6 +600,16 @@ function createEditor(){
     ctx.font='bold '+fs+'px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.fillStyle='rgba(255,255,255,.9)';
     ctx.fillText('点線の外は印刷されません', W/2, iy/2);
+    ctx.restore();
+  }
+  /* むにゅっとキーホルダー：送られる範囲（枠の中すべて）を、ほかのキーホルダーと同じ白の点線で囲んで示す。表示だけで、送信画像には入らない */
+  function drawWideFrame(){
+    const W=canvas.width, H=canvas.height, m=3, r=10;
+    const path=(x,y,w,h)=>{ ctx.beginPath(); if(ctx.roundRect) ctx.roundRect(x,y,w,h,r); else ctx.rect(x,y,w,h); };
+    ctx.save();
+    ctx.setLineDash([6,4]); ctx.lineWidth=1.5;
+    ctx.strokeStyle='rgba(0,0,0,.5)'; path(m+1,m+1,W-m*2,H-m*2); ctx.stroke();
+    ctx.strokeStyle='rgba(255,255,255,.95)'; path(m,m,W-m*2,H-m*2); ctx.stroke();
     ctx.restore();
   }
   /* スライダーの最小値：写真全体が点線の内側（缶バッジは枠の内側）に収まる大きさまで小さくできるようにする */
@@ -959,7 +970,7 @@ function applyPhase(){
   if(isPreorder){
     const until = appConfig && appConfig.preorderUntil ? fmtJst(appConfig.preorderUntil) : '';
     banner.innerHTML = '<b>ただいま事前受付中です</b>'+(until ? '（'+until+' まで）' : '')+'<br>'
-      + '事前受付は<b>クレジットカード払いのみ</b>です（むにゅっとキーホルダーはBOOTHでのお支払いです）。';
+      + '事前受付は<b>クレジットカード払いのみ</b>です。';
     banner.style.display='block';
     if(paymentMethod!=='card'){
       paymentMethod='card';

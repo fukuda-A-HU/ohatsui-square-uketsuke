@@ -73,3 +73,12 @@ test('discord 列がまだない D1 でも、Discord を備考に入れて記録
   const mig = readFileSync(new URL('../migrations/0004_discord.sql', import.meta.url), 'utf8');
   assert.match(mig, /ALTER TABLE orders ADD COLUMN discord TEXT NOT NULL DEFAULT ''/);
 });
+
+test('事前受付の案内に BOOTH 払いの但し書きを出さない', () => {
+  assert.ok(!html.includes('（むにゅっとキーホルダーはBOOTHでのお支払いです）'));
+});
+
+test('むにゅっとキーホルダーの切り抜きにも枠線を描く', () => {
+  assert.match(html, /else if\(isWide\(\)\) drawWideFrame\(\);/);
+  assert.match(html, /function drawWideFrame\(\)\{[\s\S]*?setLineDash\(\[6,4\]\)/);
+});

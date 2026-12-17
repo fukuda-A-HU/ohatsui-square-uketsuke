@@ -408,7 +408,7 @@ async function adminRefund(env, row, receiptNo) {
 }
 
 // ───────────── ゆるくる工房さん向けの注文状況（/yurukuru） ─────────────
-// 見せるのは YURUKURU_PRODUCTS の注文だけ。お客さんの連絡先（メールアドレス・X・Discord）と決済の情報は返さない
+// 見せるのは YURUKURU_PRODUCTS の注文だけ。お客さんの連絡先（メールアドレス・Xアカウント・Discord）は見せる。金額と決済の情報は返さない
 
 async function handlePartner(data, env) {
   if (!env.YURUKURU_PASSWORD) return { status: 'error', code: 'unset', message: 'パスワードが設定されていません' };
@@ -430,7 +430,8 @@ export function partnerOrder(r) {
   return {
     receiptNo: r.receipt_no, at: r.created_at, productType: r.product_type,
     productLabel: PRODUCT_LABELS[r.product_type] || r.product_type,
-    name: r.name, note: r.note, amount: Number(r.amount) || 0, payment: r.payment_method, phase: r.phase,
+    name: r.name, note: r.note, phase: r.phase,
+    email: r.email || '', xAccount: r.x_account || '', discord: r.discord || '',
     images: orderImages(r).map((im) => ({ fileId: im.fileId, label: im.label })),
     sample: String(r.receipt_no).startsWith(SAMPLE_RECEIPT_PREFIX),
   };

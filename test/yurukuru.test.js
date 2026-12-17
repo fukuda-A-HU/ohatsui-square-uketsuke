@@ -59,7 +59,7 @@ test('パスワードが未設定・違うときは注文を返さない。ADMIN
   assert.equal((await call({ action: 'admin_list', adminPassword: 'yuru' }, { DB, YURUKURU_PASSWORD: 'yuru', ADMIN_PASSWORD: 'admin' })).code, 'auth');
 });
 
-test('一覧は2商品だけを受付日時の新しい順に取り、メール・X・Discord・決済の情報は返さない', async () => {
+test('一覧は2商品だけを受付日時の新しい順に取り、連絡先は返し、金額・決済の情報は返さない', async () => {
   const DB = fakeDb(() => [row(), row({ id: 2, receipt_no: 'SAMPLE-B1', product_type: '名刺入れ', images: '[{"id":"SAMPLE-B1-R1","label":"参考1","mode":""}]' })]);
   const r = await call({ action: 'partner_list', partnerPassword: 'yuru' }, { DB, YURUKURU_PASSWORD: 'yuru' });
   assert.equal(r.status, 'ok');
@@ -67,9 +67,12 @@ test('一覧は2商品だけを受付日時の新しい順に取り、メール�
   assert.match(sql, /WHERE product_type IN \(\?, \?\) ORDER BY created_at DESC, id DESC/);
   assert.deepEqual(args, YURUKURU_PRODUCTS);
   const text = JSON.stringify(r);
-  for (const s of ['secret@example.com', '@secret', 'secret_user', 'sq_1', 'https://sq']) assert.ok(!text.includes(s), s);
+  for (const s of ['sq_1', 'https://sq', '2000', 'BOOTH（購入待ち）']) assert.ok(!text.includes(s), s);
   assert.deepEqual(Object.keys(r.orders[0]).sort(),
-    ['amount', 'at', 'images', 'name', 'note', 'payment', 'phase', 'productLabel', 'productType', 'receiptNo', 'sample'].sort());
+    ['at', 'discord', 'email', 'images', 'name', 'note', 'phase', 'productLabel', 'productType', 'receiptNo', 'sample', 'xAccount'].sort());
+  assert.equal(r.orders[0].email, 'secret@example.com');
+  assert.equal(r.orders[0].xAccount, '@secret');
+  assert.equal(r.orders[0].discord, 'secret_user');
   assert.equal(r.orders[0].sample, false);
   assert.equal(r.orders[1].sample, true);
   assert.equal(r.orders[1].productLabel, '（ゆるくる工房）名刺入れ');
@@ -128,4 +131,12 @@ test('サンプル注文は各3件で、すべて SAMPLE- の受付番号・イ�
 test('partnerOrder は受付番号 SAMPLE- の注文をサンプルとする', () => {
   assert.equal(partnerOrder(row({ receipt_no: 'SAMPLE-M1' })).sample, true);
   assert.equal(partnerOrder(row()).sample, false);
+});
+
+test('ページは金額を出さず、メールアドレス・Xアカウント・Discord を出す', () => {
+  const page = readFileSync(new URL('../yurukuru.html', import.meta.url), 'utf8');
+  assert.ok(!page.includes("row('金額'") && !page.includes('o.amount'));
+  assert.match(page, /row\('メールアドレス', o\.email \|\| 'なし'\);/);
+  assert.match(page, /row\('Xアカウント', o\.xAccount \|\| 'なし'\);/);
+  assert.match(page, /row\('Discord', o\.discord \|\| 'なし'\);/);
 });

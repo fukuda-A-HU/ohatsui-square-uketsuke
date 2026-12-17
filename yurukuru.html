@@ -33,7 +33,7 @@
   .order h2{font-size:16px;margin:0 0 10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
   .badge{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px;background:#fef3c7;color:#92400e;}
   .badge.product{background:#eef2ff;color:#4a5bd0;}
-  dl{display:grid;grid-template-columns:6.5em 1fr;gap:6px 10px;margin:0;font-size:14px;}
+  dl{display:grid;grid-template-columns:7.5em 1fr;gap:6px 10px;margin:0;font-size:14px;}
   dt{color:var(--muted);}
   dd{margin:0;white-space:pre-wrap;word-break:break-word;}
   .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:12px;}
@@ -120,7 +120,6 @@ function fmt(iso){
   if (isNaN(d)) return String(iso || '');
   return d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
 }
-const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
 
 function el(tag, attrs, text){
   const e = document.createElement(tag);
@@ -165,7 +164,9 @@ function orderCard(o){
   row('受付日時', fmt(o.at));
   row('商品', o.productLabel);
   row('お名前', o.name || 'なし');
-  row('金額', yen(o.amount) + '（BOOTHでお支払い）');
+  row('メールアドレス', o.email || 'なし');
+  row('Xアカウント', o.xAccount || 'なし');
+  row('Discord', o.discord || 'なし');
   row('備考', o.note || 'なし');
   card.appendChild(dl);
   const imgs = el('div', { class: 'imgs' });

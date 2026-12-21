@@ -331,7 +331,7 @@ async function handleAdmin(data, env) {
   }
 }
 
-/** 受付一覧。メールアドレスと決済IDは返さない。画面確認用のサンプル注文（受付番号 SAMPLE-…）は出さない */
+/** 受付一覧。決済IDは返さない（連絡先は管理画面と印刷アプリで見せるため返す）。画面確認用のサンプル注文（受付番号 SAMPLE-…）は出さない */
 async function adminList(env) {
   const { results } = await env.DB.prepare('SELECT * FROM orders WHERE receipt_no NOT LIKE ? ORDER BY id')
     .bind(SAMPLE_RECEIPT_PREFIX + '%').all();
@@ -340,7 +340,7 @@ async function adminList(env) {
     productType: r.product_type, mode: r.border_mode, payment: r.payment_method, amount: Number(r.amount) || 0,
     paymentStatus: r.payment_status, frontId: r.front_id, backId: r.back_id,
     images: orderImages(r), quantity: Number(r.quantity) || 1,
-    xAccount: r.x_account, discord: r.discord || '', phase: r.phase, event: r.event,
+    email: r.email || '', xAccount: r.x_account, discord: r.discord || '', phase: r.phase, event: r.event,
   }));
   // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み。
   // BOOTH（購入待ち）は BOOTH 側で確かめるので、ここでは確認できない（null）

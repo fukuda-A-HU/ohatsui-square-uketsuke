@@ -1,5 +1,5 @@
 // Cloudflare Workers の設定。受付フォーム（入口・本体）と API を worker/index.js が配信する
-// 秘密（ACCESS_PASSWORD / ADMIN_PASSWORD / SQUARE_ACCESS_TOKEN / SQUARE_SANDBOX_ACCESS_TOKEN / GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET）は
+// 秘密（ACCESS_PASSWORD / ADMIN_PASSWORD / SQUARE_ACCESS_TOKEN / SQUARE_SANDBOX_ACCESS_TOKEN / GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / ADMIN_EMAILS）は
 // wrangler secret put で入れる（README 参照）
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -30,7 +30,11 @@
     // むにゅっとキーホルダー（BOOTH 払い）の BOOTH 商品ページ。https の URL を入れる。空なら完了画面・メールにボタンとリンクを出さない
     "BOOTH_ITEM_URL": "",
     // 名刺入れ（BOOTH 払い）の BOOTH 商品ページ。決まり方は BOOTH_ITEM_URL と同じ
-    "BOOTH_ITEM_URL_MEISHI": ""
+    "BOOTH_ITEM_URL_MEISHI": "",
+    // 注文管理画面（/admin）の Cloudflare Access。チーム名（〇〇.cloudflareaccess.com の〇〇）
+    "ACCESS_TEAM": "a-kun",
+    // 同じく Access アプリケーションの Application Audience (AUD) タグ。Worker でも JWT の宛先を確かめる
+    "ACCESS_AUD": "004de12869e290743c1cbc5b5a164b3ab7e20ba82f91682c58fcd617fa88b815"
   },
   // 先に Cloudflare DNS の print-form の CNAME（旧 GitHub Pages 向け）を消してからデプロイする
   "routes": [

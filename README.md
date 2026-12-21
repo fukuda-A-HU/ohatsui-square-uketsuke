@@ -67,6 +67,21 @@
 - `admin_payment` … 現金の受け取りを Square に記録（`row`・`receiptNo`・`paid: true`）
 - `admin_refund` … Square の支払いを返金（残りの全額）
 
+## 注文管理画面（/admin）
+
+`https://print-form.a-kun-xr.com/admin/` で、注文の一覧・詳細・画像の確認と、返金・現金の受け取りの記録ができます（印刷アプリの「注文と印刷」画面から印刷まわりを除いたもの）。
+
+- Cloudflare Access の内側に置きます（Zero Trust の Access アプリケーションで `print-form.a-kun-xr.com/admin` を守る）。Worker でも Access の JWT（`Cf-Access-Jwt-Assertion`）を確かめ、通らなければ 403 を返します。
+- 入れる人は secret `ADMIN_EMAILS`（メールアドレスをカンマ区切り）で決めます。入れていない間は誰も入れません。変えたらすぐ効きます。
+
+  ```
+  npx wrangler secret put ADMIN_EMAILS
+  ```
+
+- `wrangler.jsonc` の vars `ACCESS_TEAM`（チーム名）と `ACCESS_AUD`（Access アプリケーションの AUD タグ）が JWT の確認に使われます。
+- 手元の `wrangler dev` では、`.dev.vars` に `DEV_ADMIN_EMAIL=自分のアドレス` を書くと、localhost だけ Access なしで入れます（本番のホスト名では効きません）。
+- 返金・現金の記録は、印刷アプリが使う `/api` の `admin_*`（`ADMIN_PASSWORD`）と同じ処理です。こちらの経路もそのまま残しています。
+
 ## セットアップ（Cloudflare）
 
 1. D1 と R2 を作る：

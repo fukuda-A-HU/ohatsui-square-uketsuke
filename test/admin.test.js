@@ -15,7 +15,7 @@ const { default: worker } = await import('../worker/index.js');
 const src = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
 const m = src.match(/\/\/ ---- logic:start ----[^\n]*\n([\s\S]*?)\/\/ ---- logic:end ----/);
 assert.ok(m, 'logic の範囲が見つからない');
-const L = new Function(m[1] + '\nreturn { readImages, normalizeOrder, sortNewestFirst, productWithCount, borderLabel, paymentMethodLabel, paymentState, actionOf, formatYen, imageCaption, isBadge, refundConfirmText };')();
+const L = new Function(m[1] + '\nreturn { readImages, normalizeOrder, sortNewestFirst, productWithCount, borderLabel, paymentMethodLabel, paymentState, actionOf, formatYen, imageCaption, isBadge, refundConfirmText, mailtoHref, xProfileUrl, contactRows };')();
 
 const order = (over = {}) => L.normalizeOrder({ row: 1, at: '2026-12-15T00:00:00.000Z', receiptNo: '151200-ABCD', name: 'あくん', productType: 'キーホルダー', payment: 'カード', amount: 1000, paid: true, images: [], ...over });
 const img = (fileId, label = '', mode = '') => ({ fileId, label, mode });
@@ -137,4 +137,26 @@ test('/admin/api：不明な action は断り、書き込みは別オリジン�
   const r = await worker.fetch(req('/admin/api', { method: 'POST', headers: { Origin: 'http://localhost' }, body: JSON.stringify({ action: 'refund', row: 1, receiptNo: 'x' }) }), { ...dev, DB });
   assert.equal(r.status, 200);
   assert.equal((await r.json()).message, '行番号が範囲外です');
+});
+
+test('連絡先：メールの妥当性・X のリンク先・全部空なら「なし」', () => {
+  assert.equal(L.mailtoHref('a@example.com'), 'mailto:a@example.com');
+  for (const bad of ['', 'abc', 'a@b\nBcc:x@y', 'a@b c', 'a"@b.c', '<a@b.c>', 'a@@b']) assert.equal(L.mailtoHref(bad), '', bad);
+  assert.equal(L.xProfileUrl('@akun_test'), 'https://x.com/akun_test');
+  assert.equal(L.xProfileUrl('akun_test'), 'https://x.com/akun_test');
+  for (const bad of ['', '@', '@a b', '@akun-test', '@1234567890123456', '@a/../b']) assert.equal(L.xProfileUrl(bad), '', bad);
+  const full = L.contactRows(order({ email: 'a@example.com', xAccount: '@akun_test', discord: 'akun#1' }));
+  assert.deepEqual(full.map((r) => [r.label, r.text, r.href]), [['メール', 'a@example.com', 'mailto:a@example.com'], ['X', '@akun_test', 'https://x.com/akun_test'], ['Discord', 'akun#1', '']]);
+  assert.deepEqual(L.contactRows(order({ discord: 'akun' })).map((r) => r.label), ['Discord']);
+  assert.deepEqual(L.contactRows(order()), [{ label: '連絡先', text: 'なし', href: '', external: false }]);
+});
+
+test('/admin/api list の注文にメールアドレスが含まれ、決済IDは含まれない', async () => {
+  const row = { id: 1, created_at: '2026-12-15T00:00:00Z', receipt_no: '151200-ABCD', name: 'あくん', email: 'a@example.com', x_account: '@akun_test', discord: '', payment_method: 'BOOTH', amount: 0, square_payment_id: 'SECRET' };
+  const DB = { prepare: () => ({ bind() { return this; }, async all() { return { results: [row] }; } }) };
+  const res = await worker.fetch(req('/admin/api', { method: 'POST', headers: { Origin: 'http://localhost' }, body: JSON.stringify({ action: 'list' }) }), { ...dev, DB });
+  const j = await res.json();
+  assert.equal(j.orders[0].email, 'a@example.com');
+  assert.equal(j.orders[0].xAccount, '@akun_test');
+  assert.ok(!JSON.stringify(j).includes('SECRET'));
 });

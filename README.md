@@ -69,7 +69,7 @@
 
 ## 注文管理画面（/admin）
 
-`https://print-form.a-kun-xr.com/admin/` で、注文の一覧・詳細・画像の確認と、返金・現金の受け取りの記録ができます（印刷アプリの「注文と印刷」画面から印刷まわりを除いたもの）。
+`https://print-form.a-kun-xr.com/admin/` で、注文の一覧・詳細・画像の確認と、返金・現金の受け取りの記録ができます。詳細には連絡先（メール・X・Discord）も出します（印刷アプリの「注文と印刷」画面から印刷まわりを除いたもの）。
 
 - Cloudflare Access の内側に置きます（Zero Trust の Access アプリケーションで `print-form.a-kun-xr.com/admin` を守る）。Worker でも Access の JWT（`Cf-Access-Jwt-Assertion`）を確かめ、通らなければ 403 を返します。
 - 入れる人は secret `ADMIN_EMAILS`（メールアドレスをカンマ区切り）で決めます。入れていない間は誰も入れません。変えたらすぐ効きます。

@@ -44,6 +44,7 @@
   dl{display:grid;grid-template-columns:6.5em 1fr;gap:8px 10px;margin:0 0 12px;font-size:14px;}
   dt{color:var(--muted);}
   dd{margin:0;white-space:pre-wrap;word-break:break-word;}
+  dd.contact{overflow-wrap:anywhere;}
   .warnline{color:var(--err);font-weight:700;font-size:14px;margin:0 0 12px;}
   .btns{display:flex;align-items:center;gap:10px;margin-bottom:16px;}
   .imgs{display:flex;flex-wrap:wrap;gap:16px;}
@@ -116,6 +117,9 @@ function normalizeOrder(j) {
     receiptNo: String(j.receiptNo || ''),
     name: String(j.name || ''),
     note: String(j.note || ''),
+    email: String(j.email || '').trim(),
+    xAccount: String(j.xAccount || '').trim(),
+    discord: String(j.discord || '').trim(),
     productType: String(j.productType || ''),
     payment: String(j.payment || ''),
     amount: Number(j.amount) || 0,
@@ -193,6 +197,28 @@ function refundConfirmText(o) {
     + '返金額: ' + (o.amount > 0 ? formatYen(o.amount) + '円' : '支払いの全額') + '\n\n'
     + (isCash(o) ? '現金の返金は Square に記録するだけです。お金はその場で手渡してください。\n' : 'カードへの返金は Square が手続きします。\n')
     + '返金すると未収になります。';
+}
+
+/** mailto: のリンク先。改行・空白・<>" を含む、または形が違うメールアドレスは '' （文字だけ出す） */
+function mailtoHref(email) {
+  const e = String(email || '');
+  if (/[\s<>"]/.test(e) || !/^[^@]+@[^@]+$/.test(e)) return '';
+  return 'mailto:' + e;
+}
+
+/** X のプロフィール URL。ID（先頭の @ は除く）が 1〜15 文字の英数字と _ でなければ '' */
+function xProfileUrl(x) {
+  const id = String(x || '').trim().replace(/^@/, '');
+  return /^[A-Za-z0-9_]{1,15}$/.test(id) ? 'https://x.com/' + id : '';
+}
+
+/** 詳細に出す連絡先の行。値があるものだけ。全部空なら「連絡先: なし」の 1 行 */
+function contactRows(o) {
+  const rows = [];
+  if (o.email) rows.push({ label: 'メール', text: o.email, href: mailtoHref(o.email), external: false });
+  if (o.xAccount) rows.push({ label: 'X', text: o.xAccount, href: xProfileUrl(o.xAccount), external: true });
+  if (o.discord) rows.push({ label: 'Discord', text: o.discord, href: '', external: false });
+  return rows.length ? rows : [{ label: '連絡先', text: 'なし', href: '', external: false }];
 }
 // ---- logic:end ----
 
@@ -293,6 +319,15 @@ function renderDetail() {
   const pay = el('dd', null, paymentMethodLabel(o.payment) + '  ');
   pay.appendChild(el('span', { class: st.cls }, st.text));
   add('支払い', pay);
+  for (const c of contactRows(o)) {
+    const dd = el('dd', { class: 'contact' });
+    if (c.href) {
+      const a = el('a', { href: c.href }, c.text);
+      if (c.external) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); }
+      dd.appendChild(a);
+    } else dd.textContent = c.text;
+    add(c.label, dd);
+  }
   if (o.note) add('備考', o.note);
   box.appendChild(dl);
 

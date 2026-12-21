@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>注文管理</title>
+<style>
+  :root{--accent:#ff6b6b;--accent2:#4aa3c7;--bg:#eef6f4;--card:#fff;--text:#2d3748;--muted:#6b7280;--line:#e2e8f0;--err:#c0392b;--ok:#2f855a;}
+  *{box-sizing:border-box;}
+  body{margin:0;min-height:100vh;padding:16px;
+    font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    background:var(--bg);color:var(--text);}
+  .card{background:var(--card);border-radius:16px;padding:16px;box-shadow:0 4px 16px rgba(40,60,80,.08);}
+  h1{font-size:20px;margin:0;}
+  h2{font-size:17px;margin:0 0 12px;}
+  button{border:none;border-radius:10px;background:var(--accent);color:#fff;font-size:14px;font-weight:700;cursor:pointer;padding:10px 14px;}
+  button:disabled{background:#cbd5e0;cursor:default;}
+  button.ghost{background:none;border:1px solid var(--line);color:var(--muted);padding:8px 12px;font-size:13px;}
+  button.ghost:disabled{background:none;color:#cbd5e0;}
+  button.danger{background:#fff;border:1px solid var(--err);color:var(--err);}
+  button.danger:disabled{border-color:#cbd5e0;color:#cbd5e0;}
+  button.cash{background:var(--accent2);}
+  .top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px;}
+  .top .count{font-size:14px;color:var(--muted);}
+  .top .loading{font-size:13px;color:var(--muted);}
+  .band{border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.6;margin-bottom:12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;}
+  .band.err{background:#fdecea;border:1px solid #f5c2bd;color:var(--err);}
+  .band.warn{background:#fff8e1;border:1px solid #f3dc9a;color:#8a5a00;}
+  .layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start;}
+  @media (max-width:900px){.layout{grid-template-columns:1fr;}}
+  .tablewrap{overflow-x:auto;}
+  table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);}
+  th{color:var(--muted);font-weight:700;font-size:12px;}
+  tbody tr{cursor:pointer;}
+  tbody tr:hover{background:#f5faf9;}
+  tbody tr.sel{background:#e3f1f6;}
+  .unpaid{color:var(--err);font-weight:700;}
+  .unknown{color:var(--muted);}
+  .paid{color:var(--ok);font-weight:700;}
+  .empty{text-align:center;color:var(--muted);padding:24px 0;}
+  dl{display:grid;grid-template-columns:6.5em 1fr;gap:8px 10px;margin:0 0 12px;font-size:14px;}
+  dt{color:var(--muted);}
+  dd{margin:0;white-space:pre-wrap;word-break:break-word;}
+  .warnline{color:var(--err);font-weight:700;font-size:14px;margin:0 0 12px;}
+  .btns{display:flex;align-items:center;gap:10px;margin-bottom:16px;}
+  .imgs{display:flex;flex-wrap:wrap;gap:16px;}
+  .img{text-align:center;font-size:13px;}
+  .img a{display:block;border:1px solid var(--line);background:#fff;}
+  .img img{display:block;height:220px;max-width:100%;object-fit:contain;}
+  .img .cap.bold{font-weight:700;}
+  .none{color:var(--muted);font-size:14px;}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2d3748;color:#fff;border-radius:10px;
+    padding:12px 18px;font-size:14px;max-width:90vw;white-space:pre-wrap;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10;}
+  #toast.show{opacity:.95;}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>注文管理</h1>
+  <span class="count" id="count"></span>
+  <button type="button" class="ghost" id="reload">更新</button>
+  <span class="loading" id="loading" hidden>読み込み中…</span>
+</div>
+<div class="band err" id="errBand" hidden><span id="errText"></span><button type="button" class="ghost" id="errReload">再読み込み</button></div>
+<div class="band warn" id="squareBand" hidden></div>
+
+<div class="layout">
+  <div class="card tablewrap">
+    <table>
+      <thead><tr><th>受付日時</th><th>受付番号</th><th>お名前</th><th>商品</th><th>フチ</th><th>支払い方法</th><th>支払い</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="emptyMsg" hidden>注文はまだありません。</div>
+  </div>
+  <div class="card" id="detail"><div class="none">左の表から注文を選んでください。</div></div>
+</div>
+<div id="toast"></div>
+
+<script>
+// ---- logic:start ---- （表示ロジック。test/admin.test.js がこの範囲を取り出して検証する）
+const PRINT_PRODUCTS = ['キーホルダー', 'ステッカー', '写真入れ替え'];
+const MULTI_PRODUCTS = ['ステッカー', '写真入れ替え'];
+
+/** 注文の画像リスト。images が無い古い形は frontId / backId / mode から作る。ラベルが空・重複なら「n枚目」 */
+function readImages(o) {
+  const raw = [];
+  if (Array.isArray(o.images) && o.images.length) {
+    for (const e of o.images) {
+      if (!e || typeof e !== 'object') continue;
+      const id = typeof e.fileId === 'string' ? e.fileId : '';
+      if (!id) continue;
+      raw.push([id, typeof e.label === 'string' ? e.label : '', typeof e.mode === 'string' ? e.mode : '']);
+    }
+  } else {
+    const mode = typeof o.mode === 'string' ? o.mode : '';
+    if (o.frontId) raw.push([String(o.frontId), '表', mode]);
+    if (o.backId) raw.push([String(o.backId), '裏', mode]);
+  }
+  const used = new Set();
+  return raw.map(([fileId, label, mode], i) => {
+    let name = label === '' ? (raw.length === 1 ? '表' : (i + 1) + '枚目') : label;
+    if (used.has(name)) name = (i + 1) + '枚目';
+    used.add(name);
+    return { fileId, label: name, mode, borderless: mode === 'フチなし' };
+  });
+}
+
+/** サーバーの 1 注文を画面用にそろえる */
+function normalizeOrder(j) {
+  const o = {
+    row: Number(j.row) || 0,
+    at: j.at ? new Date(j.at) : null,
+    receiptNo: String(j.receiptNo || ''),
+    name: String(j.name || ''),
+    note: String(j.note || ''),
+    productType: String(j.productType || ''),
+    payment: String(j.payment || ''),
+    amount: Number(j.amount) || 0,
+    paid: j.paid === true ? true : (j.paid === false ? false : null),
+  };
+  if (o.at && isNaN(o.at.getTime())) o.at = null;
+  o.images = readImages(j);
+  return o;
+}
+
+/** 新着順。受付日時の新しい順、同時刻は row の大きい順、日時なしは最後 */
+function sortNewestFirst(orders) {
+  const t = (o) => (o.at ? o.at.getTime() : 0);
+  return [...orders].sort((a, b) => (t(b) - t(a)) || (b.row - a.row));
+}
+
+const isBadge = (o) => o.productType === '缶バッジ';
+const printable = (o) => o.productType === '' || PRINT_PRODUCTS.includes(o.productType);
+const productLabel = (o) => (o.productType === '' ? 'キーホルダー' : o.productType);
+const productWithCount = (o) => (MULTI_PRODUCTS.includes(o.productType) && o.images.length > 1
+  ? productLabel(o) + ' ×' + o.images.length : productLabel(o));
+
+/** フチのまとめ。全部同じなら「フチあり」「フチなし」、違えば「あり 2・なし 1」。画像なし・対象外の商品は「-」 */
+function borderLabel(o) {
+  if (!o.images.length || !printable(o)) return '-';
+  const none = o.images.filter((im) => im.borderless).length;
+  if (none === 0) return 'フチあり';
+  if (none === o.images.length) return 'フチなし';
+  return 'あり ' + (o.images.length - none) + '・なし ' + none;
+}
+
+/** 支払い方法の短い表示 */
+function paymentMethodLabel(payment) {
+  const p = String(payment || '');
+  if (p.startsWith('カード')) return 'カード';
+  if (p.startsWith('現金')) return '現金';
+  if (p.startsWith('BOOTH')) return 'BOOTH';
+  if (p.startsWith('クーポン')) return 'クーポン';
+  return p === '' ? '—' : p;
+}
+
+/** 支払いの状態。クラス名と文言 */
+function paymentState(o) {
+  if (o.paid === false) return { cls: 'unpaid', text: '未収' };
+  if (o.paid === null) return { cls: 'unknown', text: '未確認' };
+  return { cls: 'paid', text: '支払い済み' };
+}
+
+const isCash = (o) => o.payment.startsWith('現金');
+const isBooth = (o) => o.payment.startsWith('BOOTH');
+/** 詳細に出すボタン。'cash'（現金を受け取った）/ 'refund'（返金する）/ ''（なし） */
+function actionOf(o) {
+  if (isCash(o) && o.paid === false) return 'cash';
+  if (o.paid === true && !isBooth(o)) return 'refund';
+  return '';
+}
+
+const two = (n) => String(n).padStart(2, '0');
+function formatShort(d) { return d ? two(d.getMonth() + 1) + '/' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) : ''; }
+function formatLong(d) { return d ? d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) : ''; }
+function formatYen(n) { return String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',').replace(/^/, n < 0 ? '-' : ''); }
+
+/** 画像の下のラベル。フチを出す商品は「ラベル・フチあり|フチなし」 */
+function imageCaption(o, im) { return printable(o) ? im.label + '・' + (im.borderless ? 'フチなし' : 'フチあり') : im.label; }
+
+function cashConfirmText(o) {
+  return o.receiptNo + ' ' + o.name + ' さんの代金を現金で受け取りましたか？\n'
+    + 'Square に現金の支払いとして記録します。取り消すときは Square のダッシュボードで返金してください。';
+}
+function refundConfirmText(o) {
+  return '次の注文の代金を Square で返金します。元に戻せません。\n\n'
+    + '受付番号: ' + o.receiptNo + '\n'
+    + 'お名前: ' + o.name + '\n'
+    + '支払い方法: ' + o.payment + '\n'
+    + '返金額: ' + (o.amount > 0 ? formatYen(o.amount) + ' 円' : '支払いの全額') + '\n\n'
+    + (isCash(o) ? '現金の返金は Square に記録するだけです。お金はその場で手渡してください。\n' : 'カードへの返金は Square が手続きします。\n')
+    + '返金すると未収になります。';
+}
+// ---- logic:end ----
+
+const $ = (id) => document.getElementById(id);
+let orders = [];
+let selectedRow = null;
+let busy = false;
+let loadedOnce = false;
+
+function el(tag, attrs, text) {
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
+}
+
+async function api(body) {
+  let res;
+  try {
+    res = await fetch('/admin/api', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new Error('通信できませんでした');
+  }
+  let r;
+  try { r = await res.json(); } catch (e) { throw new Error('ログインが切れました。ページを読み込み直してください'); }
+  return r;
+}
+
+function showError(msg) {
+  $('errText').textContent = msg;
+  $('errBand').hidden = !msg;
+}
+
+async function load() {
+  $('loading').hidden = false;
+  $('reload').disabled = true;
+  try {
+    const r = await api({ action: 'list' });
+    if (r.status !== 'ok') throw new Error(r.message || '読み込めませんでした');
+    orders = sortNewestFirst((r.orders || []).map(normalizeOrder).filter((o) => !isBadge(o)));
+    showError('');
+    const sq = $('squareBand');
+    sq.hidden = r.squareOk !== false;
+    if (!sq.hidden) sq.textContent = 'Square の支払いを確認できません（' + (r.squareError || '理由は不明です') + '）。';
+    loadedOnce = true;
+    render();
+  } catch (e) {
+    showError(e.message || '読み込めませんでした');
+  } finally {
+    $('loading').hidden = true;
+    $('reload').disabled = false;
+  }
+}
+
+function render() {
+  $('count').textContent = orders.length + ' 件';
+  $('emptyMsg').hidden = !(loadedOnce && orders.length === 0);
+  const body = $('rows');
+  body.textContent = '';
+  for (const o of orders) {
+    const tr = el('tr');
+    if (o.row === selectedRow) tr.className = 'sel';
+    const st = paymentState(o);
+    const cells = [formatShort(o.at), o.receiptNo, o.name, productWithCount(o), borderLabel(o), paymentMethodLabel(o.payment)];
+    for (const c of cells) tr.appendChild(el('td', null, c));
+    const td = el('td'); td.appendChild(el('span', { class: st.cls }, st.text)); tr.appendChild(td);
+    tr.addEventListener('click', () => { selectedRow = o.row; render(); });
+    body.appendChild(tr);
+  }
+  renderDetail();
+}
+
+function renderDetail() {
+  const box = $('detail');
+  box.textContent = '';
+  const o = orders.find((x) => x.row === selectedRow);
+  if (!o) { box.appendChild(el('div', { class: 'none' }, '左の表から注文を選んでください。')); return; }
+  box.appendChild(el('h2', null, o.receiptNo + '  ' + o.name));
+  const dl = el('dl');
+  const add = (k, v) => { dl.appendChild(el('dt', null, k)); dl.appendChild(v instanceof Node ? v : el('dd', null, v)); };
+  add('受付日時', formatLong(o.at));
+  add('商品', productWithCount(o));
+  if (o.amount > 0) add('金額', formatYen(o.amount) + ' 円');
+  add('フチ', borderLabel(o));
+  const st = paymentState(o);
+  const pay = el('dd', null, paymentMethodLabel(o.payment) + '  ');
+  pay.appendChild(el('span', { class: st.cls }, st.text));
+  add('支払い', pay);
+  if (o.note) add('備考', o.note);
+  box.appendChild(dl);
+
+  if (o.paid === false) box.appendChild(el('p', { class: 'warnline' }, 'Square に支払いがありません（未収）。'));
+  else if (o.paid === null) box.appendChild(el('p', { class: 'warnline' }, 'Square で支払いを確認できません。一覧を更新してください。'));
+
+  const action = actionOf(o);
+  if (action) {
+    const btns = el('div', { class: 'btns' });
+    const b = action === 'cash' ? el('button', { type: 'button', class: 'cash' }, '現金を受け取った')
+      : el('button', { type: 'button', class: 'danger' }, '返金する');
+    b.disabled = busy;
+    b.addEventListener('click', () => (action === 'cash' ? recordCash(o) : refund(o)));
+    btns.appendChild(b);
+    if (busy) btns.appendChild(el('span', { class: 'loading' }, '処理中…'));
+    box.appendChild(btns);
+  }
+
+  const imgs = el('div', { class: 'imgs' });
+  for (const im of o.images) {
+    const fig = el('div', { class: 'img' });
+    const a = el('a', { href: '/admin/image/' + encodeURIComponent(im.fileId), target: '_blank', rel: 'noopener' });
+    a.appendChild(el('img', { src: '/admin/image/' + encodeURIComponent(im.fileId), alt: o.receiptNo + ' ' + im.label, loading: 'lazy' }));
+    fig.appendChild(a);
+    fig.appendChild(el('div', { class: 'cap' + (printable(o) && im.borderless ? ' bold' : '') }, imageCaption(o, im)));
+    imgs.appendChild(fig);
+  }
+  box.appendChild(imgs);
+}
+
+async function act(action, o, okMsg, failPrefix) {
+  busy = true; renderDetail();
+  try {
+    const r = await api({ action, row: o.row, receiptNo: o.receiptNo });
+    if (r.status !== 'ok') throw new Error(r.message || '失敗しました');
+    toast(okMsg(r));
+    busy = false;
+    await load();
+  } catch (e) {
+    toast(failPrefix + (e.message || ''));
+  } finally {
+    busy = false; renderDetail();
+  }
+}
+
+function recordCash(o) {
+  if (!confirm(cashConfirmText(o))) return;
+  act('payment', o, () => 'Square に記録しました', '支払いの状態を変えられませんでした: ');
+}
+function refund(o) {
+  if (!confirm(refundConfirmText(o))) return;
+  act('refund', o, (r) => o.receiptNo + ' を ' + (r.amount > 0 ? formatYen(r.amount) + ' 円 ' : '') + '返金しました', '返金できませんでした: ');
+}
+
+$('reload').addEventListener('click', load);
+$('errReload').addEventListener('click', load);
+load();
+</script>
+</body>
+</html>

@@ -11,6 +11,10 @@
  *   GET  /api            … 疎通確認
  *   /gmail               … 受付完了メールの送信元（Gmail）をつなぐページ（ADMIN_PASSWORD）
  *   /yurukuru            … ゆるくる工房さん向けの注文状況ページ（YURUKURU_PASSWORD。むにゅっとキーホルダー・名刺入れだけ）
+ *   /admin/              … 注文管理画面（注文の一覧・返金・現金の受け取り記録）。Cloudflare Access の内側に置き、
+ *                          Worker でも Access の JWT と ADMIN_EMAILS（secret）を確かめる。通らなければ 403
+ *     POST /admin/api          … { action: list | refund | payment }
+ *     GET  /admin/image/<id>   … 受付画像（R2）
  *
  * 記録は D1（orders）、画像は R2。秘密は wrangler secret put で入れる（README 参照）
  */
@@ -18,6 +22,7 @@ import gateHtml from '../gate.html';
 import formHtml from '../index.html';
 import closedHtml from '../closed.html';
 import yurukuruHtml from '../yurukuru.html';
+import adminHtml from '../admin.html';
 import {
   OPEN_FROM, PREORDER_UNTIL, OPEN_UNTIL, EVENT_NAME, PRICES, PAYMENT_LABELS, PHASE_LABELS,
   IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
@@ -32,6 +37,7 @@ import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
 } from './square.js';
 import { buildConfirmationMail, sendMail, gmailPage } from './mail.js';
+import { adminEmail } from './access.js';
 
 const isOpen = () => { const now = Date.now(); return now >= OPEN_FROM.getTime() && now <= OPEN_UNTIL.getTime(); };
 const isHidden = (p) => HIDDEN_PRODUCTS.includes(p);
@@ -68,6 +74,7 @@ export default {
         if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
         return html(yurukuruHtml);
       }
+      if (path === '/admin' || path.startsWith('/admin/')) return await adminWeb(request, env, url);
       return new Response('Not Found', { status: 404 });
     } catch (e) {
       console.error(e && e.stack || e);
@@ -411,6 +418,61 @@ async function adminRefund(env, row, receiptNo) {
   const r = await refundPayment(env, p.id, p.remaining, receiptNo);
   if (!r.ok) return { status: 'error', message: '返金できませんでした: ' + r.message };
   return { status: 'ok', row, refundId: r.refund.id, refundStatus: r.refund.status, amount: p.remaining };
+}
+
+// ───────────── 注文管理画面（/admin）。Cloudflare Access の内側 ─────────────
+// 処理の中身は印刷アプリ用の admin_*（adminList / adminRefund / adminPayment）をそのまま使う
+
+const ADMIN_FILE_ID = /^\d{6}-[0-9A-F]{4}-([FB]|\d{1,2}|R\d)$/;
+
+async function adminWeb(request, env, url) {
+  const path = url.pathname;
+  const isApi = path === '/admin/api';
+  // 入口チェック（Access の JWT と ADMIN_EMAILS）。通らなければ何も返さない
+  if (!(await adminEmail(request, env))) {
+    if (isApi) return json({ status: 'error', code: 'auth', message: '管理画面に入る権限がありません' }, { status: 403 });
+    return new Response('403 アクセスできません', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  const readOnly = request.method === 'GET' || request.method === 'HEAD';
+  if (path === '/admin') return new Response(null, { status: 302, headers: { Location: '/admin/' } });
+  if (path === '/admin/') {
+    if (!readOnly) return new Response(null, { status: 405 });
+    return html(adminHtml);
+  }
+  if (path.startsWith('/admin/image/')) {
+    if (!readOnly) return new Response(null, { status: 405 });
+    let fileId = '';
+    try { fileId = decodeURIComponent(path.slice('/admin/image/'.length)); } catch (e) { /* 不正 */ }
+    if (!ADMIN_FILE_ID.test(fileId)) return new Response('Bad Request', { status: 400 });
+    const obj = await env.IMAGES.get(fileId);
+    if (!obj) return new Response('Not Found', { status: 404 });
+    return new Response(obj.body || await obj.arrayBuffer(), {
+      headers: {
+        'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/png',
+        'Cache-Control': 'private, max-age=3600',
+        'X-Robots-Tag': 'noindex, nofollow',
+      },
+    });
+  }
+  if (isApi) {
+    if (request.method !== 'POST') return new Response(null, { status: 405 });
+    let data;
+    try { data = JSON.parse(await request.text() || '{}'); } catch (e) {
+      return json({ status: 'error', message: '送られた内容が読めません' }, { status: 400 });
+    }
+    const action = String(data.action || '');
+    if (action === 'list') return json(await adminList(env));
+    if (action === 'refund' || action === 'payment') {
+      // 書き込み系は、別のサイトから送られた要求を断る（Origin があれば同じオリジンだけ通す）
+      const origin = request.headers.get('Origin');
+      if (origin && origin !== url.origin) return json({ status: 'error', message: '不正なリクエストです' }, { status: 403 });
+      const row = Number(data.row);
+      const receiptNo = String(data.receiptNo || '');
+      return json(action === 'refund' ? await adminRefund(env, row, receiptNo) : await adminPayment(env, row, receiptNo, true));
+    }
+    return json({ status: 'error', message: '不明な操作です' });
+  }
+  return new Response('Not Found', { status: 404 });
 }
 
 // ───────────── ゆるくる工房さん向けの注文状況（/yurukuru） ─────────────

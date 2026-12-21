@@ -79,7 +79,7 @@ test('金額・画像ラベル・返金確認文・缶バッジ', () => {
   const o2 = order({ productType: 'むにゅっとキーホルダー', images: [img('a', '参考1')] });
   assert.equal(L.imageCaption(o2, o2.images[0]), '参考1');
   assert.match(L.refundConfirmText(order({ amount: 0, payment: 'カード' })), /返金額: 支払いの全額\n\nカードへの返金は Square が手続きします。\n返金すると未収になります。$/);
-  assert.match(L.refundConfirmText(order({ amount: 1000, payment: '現金（会場払い）' })), /返金額: 1,000 円[\s\S]*お金はその場で手渡してください。/);
+  assert.match(L.refundConfirmText(order({ amount: 1000, payment: '現金（会場払い）' })), /返金額: 1,000円[\s\S]*お金はその場で手渡してください。/);
   assert.equal(L.isBadge(order({ productType: '缶バッジ' })), true);
 });
 

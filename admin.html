@@ -181,7 +181,7 @@ function formatYen(n) { return String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))
 function imageCaption(o, im) { return printable(o) ? im.label + '・' + (im.borderless ? 'フチなし' : 'フチあり') : im.label; }
 
 function cashConfirmText(o) {
-  return o.receiptNo + ' ' + o.name + ' さんの代金を現金で受け取りましたか？\n'
+  return o.receiptNo + ' ' + o.name + 'さんの代金を現金で受け取りましたか？\n'
     + 'Square に現金の支払いとして記録します。取り消すときは Square のダッシュボードで返金してください。';
 }
 function refundConfirmText(o) {
@@ -189,7 +189,7 @@ function refundConfirmText(o) {
     + '受付番号: ' + o.receiptNo + '\n'
     + 'お名前: ' + o.name + '\n'
     + '支払い方法: ' + o.payment + '\n'
-    + '返金額: ' + (o.amount > 0 ? formatYen(o.amount) + ' 円' : '支払いの全額') + '\n\n'
+    + '返金額: ' + (o.amount > 0 ? formatYen(o.amount) + '円' : '支払いの全額') + '\n\n'
     + (isCash(o) ? '現金の返金は Square に記録するだけです。お金はその場で手渡してください。\n' : 'カードへの返金は Square が手続きします。\n')
     + '返金すると未収になります。';
 }
@@ -286,7 +286,7 @@ function renderDetail() {
   const add = (k, v) => { dl.appendChild(el('dt', null, k)); dl.appendChild(v instanceof Node ? v : el('dd', null, v)); };
   add('受付日時', formatLong(o.at));
   add('商品', productWithCount(o));
-  if (o.amount > 0) add('金額', formatYen(o.amount) + ' 円');
+  if (o.amount > 0) add('金額', formatYen(o.amount) + '円');
   add('フチ', borderLabel(o));
   const st = paymentState(o);
   const pay = el('dd', null, paymentMethodLabel(o.payment) + '  ');
@@ -343,7 +343,7 @@ function recordCash(o) {
 }
 function refund(o) {
   if (!confirm(refundConfirmText(o))) return;
-  act('refund', o, (r) => o.receiptNo + ' を ' + (r.amount > 0 ? formatYen(r.amount) + ' 円 ' : '') + '返金しました', '返金できませんでした: ');
+  act('refund', o, (r) => o.receiptNo + ' を ' + (r.amount > 0 ? formatYen(r.amount) + '円' : '') + '返金しました', '返金できませんでした: ');
 }
 
 $('reload').addEventListener('click', load);

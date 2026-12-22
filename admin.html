@@ -120,6 +120,7 @@ function normalizeOrder(j) {
     email: String(j.email || '').trim(),
     xAccount: String(j.xAccount || '').trim(),
     discord: String(j.discord || '').trim(),
+    boothOrder: String(j.boothOrder || '').trim(),
     productType: String(j.productType || ''),
     payment: String(j.payment || ''),
     amount: Number(j.amount) || 0,
@@ -319,6 +320,7 @@ function renderDetail() {
   const pay = el('dd', null, paymentMethodLabel(o.payment) + '  ');
   pay.appendChild(el('span', { class: st.cls }, st.text));
   add('支払い', pay);
+  if (o.boothOrder) add('BOOTH注文番号', o.boothOrder);
   for (const c of contactRows(o)) {
     const dd = el('dd', { class: 'contact' });
     if (c.href) {

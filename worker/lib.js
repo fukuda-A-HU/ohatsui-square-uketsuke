@@ -183,3 +183,13 @@ export function orderImages(row) {
   if (row.back_id) out.push({ fileId: row.back_id, label: '裏', mode: row.border_mode || '' });
   return out;
 }
+
+/**
+ * BOOTH の注文番号をそろえる。全角数字は半角に、前後の空白と先頭の # は除く。
+ * 数字だけ（1〜20 桁）なら正規化した文字列、そうでなければ空文字
+ */
+export function normalizeBoothOrderId(s) {
+  const half = String(s == null ? '' : s).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const v = half.trim().replace(/^[#＃]/, '').trim();
+  return /^\d{1,20}$/.test(v) ? v : '';
+}

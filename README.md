@@ -33,6 +33,30 @@
 枚数を選べる商品は `MULTI_PRODUCTS`、上限は `MAX_QUANTITY`（どちらも `worker/config.js`）。
 記録は `orders.images`（JSON：`[{ id, label, mode }]`）と `orders.quantity`。`border_mode` には全体のまとめ（全部同じならその値、違えば「表：フチあり／裏：フチなし」）を入れます。
 
+## BOOTH 受付モード（プリントキーホルダーだけ・お支払いは BOOTH のみ）
+
+BOOTH の商品ページ（https://booth.pm/ja/items/8560048 【NFC機能付き！】プリントキーホルダー）で購入したお客さんが、注文番号と表裏 2 枚の画像を送る入稿フォームとして使う設定です。
+カード決済・現金・クーポン・事前受付などのコードは消さず、`worker/config.js` の設定で無効にしています。
+
+お客さんの流れ：BOOTH で購入 → 購入完了画面の「注文番号」を控える → フォームで表面・裏面の画像と注文番号を送る（フチあり／フチなしを選ぶ）。
+スタッフは /admin の注文詳細の「BOOTH注文番号」で、BOOTH の注文と照合します。製作後は BOOTH から発送します。
+
+`worker/config.js` の切り替え箇所：
+
+| 設定 | BOOTH 受付 | イベント（元に戻すとき） |
+| --- | --- | --- |
+| `SALES_MODE` | `'booth'`（`currentPhase()` が `'booth'`。事前受付・カード必須の判定に入らない） | `'event'` |
+| `ALLOWED_PAYMENT_METHODS` | `['booth']`（それ以外の支払い方法は送信を断る。Square の欄・SDK も出さない） | `['card', 'cash', 'booth', 'coupon']` |
+| `HIDDEN_PRODUCTS` | キーホルダー以外すべて | `['缶バッジ']` |
+| `OPEN_FROM` / `OPEN_UNTIL` | 開始は過去、終わりは `2099-12-31T23:59:59+09:00`（期限なし） | イベントの期間（`PREORDER_UNTIL` で事前受付と当日受付が切り替わる） |
+| `EVENT_NAME` | `'BOOTH'`（新しい注文の「イベント」欄。既存の行は変わらない） | イベント名（例：`'新宿'`） |
+
+- **受付を止めるとき**：`OPEN_UNTIL` を過去の日時にしてデプロイすると、受付終了ページ（closed.html）になります。
+- **BOOTH の商品ページ**：`wrangler.jsonc` の vars `BOOTH_ITEM_URL_KEYHOLDER`。フォームの案内リンクに使います（空ならリンクを出さない）。
+- **注文番号**：全角数字は半角に、前後の空白と先頭の `#` を除き、数字だけ（1〜20 桁）でなければ断ります。正規化した値を `booth_order` に保存します。
+- 既存の注文・D1 のスキーマ・R2・印刷アプリ用 API・/admin・/yurukuru・返金や現金記録の処理は変わりません。
+- 設定を変えたあとは `npm test` を通してからデプロイします（デプロイは GitHub Actions 経由）。
+
 ## 守り方
 
 | 仕組み | 場所 | 効き方 |

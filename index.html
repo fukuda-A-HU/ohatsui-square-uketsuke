@@ -139,6 +139,14 @@
     background:#fc4d50;color:#fff;font-weight:700;text-decoration:none;}
   .copy-btn{min-height:44px;padding:8px 14px;margin-top:6px;border:1px solid var(--line);border-radius:8px;background:#fff;
     color:var(--text);font-size:13px;cursor:pointer;}
+  /* BOOTH 受付モード（サーバーの ALLOWED_PAYMENT_METHODS が ['booth'] のとき html に booth-only が付く）：
+     商品選択・支払い方法・クーポン・カード欄・価格表示を出さず、BOOTH の案内と注文番号欄だけにする */
+  #boothGuide{display:none;}
+  #boothGuide p{margin:0 0 6px;line-height:1.7;}
+  #boothGuide ol{margin:6px 0 8px;padding-left:22px;line-height:1.8;}
+  html.booth-only #boothGuide{display:block;}
+  html.booth-only #productCard, html.booth-only .price-line, html.booth-only #paymentModes, html.booth-only #couponWrap,
+  html.booth-only #cardWrap, html.booth-only #boothPayWrap{display:none!important;}
   #nfcCard .nfc-title{font-size:18px;font-weight:700;margin:0 0 6px;line-height:1.35;}
   #nfcCard .nfc-lead{margin:0 0 14px;font-size:14px;line-height:1.6;}
   #nfcCard .nfc-steps{display:grid;gap:10px;}
@@ -158,12 +166,24 @@
 
   <div id="phaseBanner" class="phase-banner" style="display:none;"></div>
 
+  <!-- BOOTH 受付モードの案内（html.booth-only のときだけ表示） -->
+  <div id="boothGuide" class="phase-banner">
+    <p><b>BOOTHでご購入いただいた方の画像入稿フォームです。</b></p>
+    <ol>
+      <li>BOOTHで購入する</li>
+      <li>購入完了画面の「注文番号」を控える</li>
+      <li>このフォームから、表面・裏面の画像と注文番号を送る</li>
+    </ol>
+    <p>まだご購入でない方は、先にBOOTHでご購入ください。</p>
+    <a id="boothGuideLink" class="booth-link" href="#" target="_blank" rel="noopener" style="display:none;">BOOTHの商品ページを開く</a>
+  </div>
+
   <div id="configWarn" class="config-warn" style="display:none;">
     ⚠ 送信先が未設定です。管理者はファイル冒頭の <b>ENDPOINT_URL</b> を設定してください。
   </div>
 
   <!-- ===== 商品タイプ ===== -->
-  <div class="card">
+  <div class="card" id="productCard">
     <p class="step">STEP 0 — 商品を選ぶ</p>
     <p class="side-title">商品タイプ</p>
     <div class="modes">
@@ -299,7 +319,7 @@
     <div id="orderIdWrap" style="display:none;">
       <label>BOOTHの注文番号 <span class="req">必須</span></label>
       <input type="text" id="orderId" name="booth-order-id" autocomplete="off" inputmode="numeric" placeholder="例：12345678">
-      <p class="field-note">購入完了画面に表示される注文番号です。</p>
+      <p class="field-note">BOOTHの購入完了画面や購入履歴に表示される注文番号です。</p>
     </div>
   </div>
 
@@ -467,6 +487,9 @@ let quantity = 1;
 /* お支払いを BOOTH で受ける商品（決済欄を出さない）。サーバーの config で上書きする。
    applyProductType() が最初に呼ばれるより前に宣言しておく */
 let boothPayProducts = ['むにゅっとキーホルダー','名刺入れ'];
+/* 受け付ける支払い方法。サーバーの config で上書きする（['booth'] のときは BOOTH 受付モード）。
+   サーバーが html に付けた booth-only を先に見て、設定が届く前から BOOTH のみにしておく。applyProductType() より前に宣言する */
+let allowedMethods = document.documentElement.classList.contains('booth-only') ? ['booth'] : ['card','cash','booth','coupon'];
 /* 参考画像（印刷には使わない）を送れる商品・参考画像だけの商品・枚数の上限。サーバーの config で上書きする */
 let referenceImageProducts = ['むにゅっとキーホルダー','名刺入れ'];
 let referenceOnlyProducts = ['名刺入れ'];
@@ -879,7 +902,7 @@ function applyProductType(){
   note.placeholder = productType==='名刺入れ' ? '色のご希望など' : (asksColor() ? 'トリミング位置や色のご希望など' : 'トリミング位置のご希望など');
   document.getElementById('noteColorHint').style.display = asksColor() ? 'block' : 'none';
   document.getElementById('formStepLabel').textContent = 'STEP '+(step++)+' — ご注文情報';
-  document.getElementById('payStepLabel').textContent = 'STEP '+(step++)+' — お支払い方法';
+  document.getElementById('payStepLabel').textContent = 'STEP '+(step++)+' — '+(boothOnly() ? 'BOOTHの注文番号' : 'お支払い方法');
   document.getElementById('termsStepLabel').textContent = 'STEP '+(step++)+' — 画像使用に関する注意事項';
   updatePayUI();
   // レイアウト変更後にステージサイズを合わせ直す
@@ -982,7 +1005,22 @@ function cardAvailable(){ return !!(appConfig && appConfig.square && appConfig.s
 function couponCode(){ const el=document.getElementById('couponCode'); return el ? el.value.trim() : ''; }
 /* お支払いを BOOTH で受ける商品（むにゅっとキーホルダー・名刺入れ）。決済欄を出さず、画像だけ受け付ける。判定はサーバーでもする */
 function isBoothPay(){ return boothPayProducts.includes(productType); }
-function effectiveMethod(){ return isBoothPay() ? 'booth_later' : (couponCode() ? 'coupon' : paymentMethod); }
+/* BOOTH のみで受け付けるか。支払いの選択肢は出さず、BOOTH の注文番号だけ入力してもらう */
+function boothOnly(){ return allowedMethods.length===1 && allowedMethods[0]==='booth'; }
+/* BOOTH の注文番号をそろえる（サーバー側 normalizeBoothOrderId と同じ規則）。全角数字は半角に、前後の空白と先頭の # を除く。数字だけ（1〜20 桁）でなければ空文字 */
+function normalizeBoothOrderId(s){
+  const v=String(s||'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).trim().replace(/^[#＃]/,'').trim();
+  return /^\d{1,20}$/.test(v) ? v : '';
+}
+/* サーバーの設定に合わせて BOOTH 受付モードの表示を切り替える */
+function applyBoothOnly(){
+  document.documentElement.classList.toggle('booth-only', boothOnly());
+  const link=document.getElementById('boothGuideLink');
+  const url=String((appConfig && appConfig.boothItemUrl) || '');
+  if(boothOnly() && /^https:\/\//.test(url)){ link.href=url; link.style.display=''; }
+  else link.style.display='none';
+}
+function effectiveMethod(){ if(boothOnly()) return 'booth'; return isBoothPay() ? 'booth_later' : (couponCode() ? 'coupon' : paymentMethod); }
 /* 送信ボタンを押せるか（同意済みで、カードが使えないため止めている状態でない。BOOTH払いの商品はカードを使わない） */
 function updateSubmitEnabled(){
   if(submitBtn.textContent==='送信済み') return;
@@ -1008,7 +1046,8 @@ function updatePayUI(){
   document.getElementById('orderIdWrap').style.display = method==='booth' ? 'block' : 'none';
   document.getElementById('boothPayWrap').style.display = method==='booth_later' ? 'block' : 'none';
   if(submitBtn.textContent!=='送信済み'){
-    submitBtn.textContent = method==='coupon' ? 'クーポンで送信する'
+    submitBtn.textContent = boothOnly() ? '画像を送信する'
+      : method==='coupon' ? 'クーポンで送信する'
       : method==='booth_later' ? '画像を送って受付する'
       : (method==='card' && price!=null ? yen(price)+' を支払って送信する' : 'この画像で送信する');
   }
@@ -1152,10 +1191,14 @@ async function initPayments(){
   if(Array.isArray(appConfig.referenceOnlyProducts)) referenceOnlyProducts=appConfig.referenceOnlyProducts;
   if(appConfig.maxReferenceImages>=1) maxReferenceImages=appConfig.maxReferenceImages;
   if(appConfig.maxQuantity>=1) maxQuantity=appConfig.maxQuantity;
+  if(Array.isArray(appConfig.allowedPaymentMethods) && appConfig.allowedPaymentMethods.length) allowedMethods=appConfig.allowedPaymentMethods;
   isPreorder = appConfig.phase==='preorder' && !previewVenue;
   previewBlocked = previewVenue && appConfig.phase==='preorder';
+  applyBoothOnly();
   applyProductType();
   applyPhase();
+  // BOOTH のみのときは、カード欄を使わないので Square の SDK を読み込まない・初期化しない
+  if(boothOnly()) return;
   const sq=appConfig.square||{};
   if(!sq.enabled){ disableCardOption('現在カード決済は準備中です（現金またはBOOTHをお選びください）'); return; }
   document.getElementById('sandboxNote').style.display = sq.env==='sandbox' ? 'block' : 'none';
@@ -1225,6 +1268,8 @@ function showDone(res){
     if(res.phase==='preorder') html+='<br><br><b>当日ブースでこの受付番号をお伝えください。</b><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
   }else if(res.paymentMethod==='cash'){
     html+='<b>会場でこの受付番号をスタッフに伝え、<br>'+yen(res.amount)+' を現金でお支払いください。</b><br><br>この画面のスクリーンショットを<br>保存しておくと便利です。';
+  }else if(res.phase==='booth'){
+    html+='BOOTHのご注文と照合して製作し、<br>BOOTHから発送します。';
   }else{
     html+='BOOTHのご注文と照合して製作します。';
   }
@@ -1249,7 +1294,8 @@ submitBtn.addEventListener('click',async()=>{
   if(!agreeTerms.checked){alert('「画像使用に関する注意事項」に同意してください');return;}
   const method=effectiveMethod();
   const name=document.getElementById('buyerName').value.trim();
-  const orderId=method==='booth' ? document.getElementById('orderId').value.trim() : '';
+  const orderRaw=method==='booth' ? document.getElementById('orderId').value.trim() : '';
+  const orderId=method==='booth' ? normalizeBoothOrderId(orderRaw) : '';
   const email=document.getElementById('email').value.trim();
   const xRaw=document.getElementById('xAccount').value.trim();
   const xAccount=normalizeXAccount(xRaw);
@@ -1268,7 +1314,8 @@ submitBtn.addEventListener('click',async()=>{
     document.getElementById('refWrap').scrollIntoView({behavior:'smooth',block:'start'});
     return;
   }
-  if(method==='booth' && !orderId){alert('BOOTHの注文番号を入力してください');return;}
+  if(method==='booth' && !orderRaw){alert('BOOTHの注文番号を入力してください');document.getElementById('orderId').focus();return;}
+  if(method==='booth' && !orderId){alert('BOOTHの注文番号は数字で入力してください');document.getElementById('orderId').focus();return;}
   if(!name){alert('お名前・ハンドルネームを入力してください');document.getElementById('buyerName').focus();return;}
   if(!email){alert('メールアドレスを入力してください');document.getElementById('email').focus();return;}
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('メールアドレスの形式が正しくありません');return;}

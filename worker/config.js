@@ -1,16 +1,28 @@
 // 受付の設定（GAS の コード.gs 冒頭と同じ内容）。秘密は wrangler secret put で入れる（README 参照）
 
+// ───── BOOTH 受付モード（プリントキーホルダーだけ・お支払いは BOOTH のみ） ─────
+// 'booth' … BOOTH で買ったお客さんが、注文番号と表裏の画像を送る入稿フォームにする（currentPhase() が 'booth'）
+// 'event' … イベント（会場・事前受付）の受付。下の PREORDER_UNTIL で事前受付／当日受付が切り替わる
+// 元に戻すとき：SALES_MODE = 'event'、ALLOWED_PAYMENT_METHODS = ['card','cash','booth','coupon']、
+//   HIDDEN_PRODUCTS = ['缶バッジ']、OPEN_FROM / OPEN_UNTIL / EVENT_NAME をイベントのものに（README「BOOTH 受付モード」）
+export const SALES_MODE = 'booth';
+
+// 受け付ける支払い方法。ここに無い方法（BOOTH 払いの商品の 'booth_later' を含む）の送信は拒否する。
+// カード決済などのコードは消さず、ここで無効にしているだけ。元に戻すときは ['card', 'cash', 'booth', 'coupon']
+export const ALLOWED_PAYMENT_METHODS = ['booth'];
+
 // 受付期間（日本時間）。この期間外の送信・決済はすべて拒否する
-// VketReal 2026 Winter（新宿住友ビル 三角広場）12/19（土）出展用。開場 10:00、ブースエリアは 18:00 まで
+// BOOTH 受付：開始は過去、終わりは決めない。期限なし。止めるときは OPEN_UNTIL を過去の日時にする
+// （前回のイベント：VketReal 2026 Winter（新宿住友ビル 三角広場）12/19（土）。OPEN_FROM 2026-12-10、PREORDER_UNTIL 2026-12-19 10:00、OPEN_UNTIL 2026-12-19 18:00）
 export const OPEN_FROM = new Date('2026-12-10T00:00:00+09:00');
-export const PREORDER_UNTIL = new Date('2026-12-19T10:00:00+09:00'); // この時刻までは事前受付（カードのみ・連絡先必須）
-export const OPEN_UNTIL = new Date('2026-12-19T18:00:00+09:00');
+export const PREORDER_UNTIL = new Date('2026-12-19T10:00:00+09:00'); // イベント時：この時刻までは事前受付（カードのみ・連絡先必須）。BOOTH 受付では使わない
+export const OPEN_UNTIL = new Date('2099-12-31T23:59:59+09:00');
 
 // 受付完了メールに書く、事前受付分の受け取り方
 export const PICKUP_NOTE = '12月19日（土）VketReal 2026 Winter（新宿住友ビル 三角広場）のブースで、受付番号をお伝えください。';
 
-// いまのイベント名。記録の「イベント」に入れる
-export const EVENT_NAME = '新宿';
+// いまのイベント名。記録の「イベント」に入れる（BOOTH 受付中は 'BOOTH'。前回のイベントは '新宿'）
+export const EVENT_NAME = 'BOOTH';
 
 // 価格（円・税込）。カード決済の金額はここで決まる
 export const PRICES = {
@@ -40,7 +52,9 @@ export const VENUE_ONLY_PRODUCTS = ['むにゅっとキーホルダー', '名刺
 export const BOOTH_PAY_PRODUCTS = ['むにゅっとキーホルダー', '名刺入れ'];
 
 // BOOTH の商品ページを入れる wrangler.jsonc の vars の名前（商品ごとに別ページ）
-export const BOOTH_ITEM_URL_VARS = { 'むにゅっとキーホルダー': 'BOOTH_ITEM_URL', '名刺入れ': 'BOOTH_ITEM_URL_MEISHI' };
+export const BOOTH_ITEM_URL_VARS = {
+  'むにゅっとキーホルダー': 'BOOTH_ITEM_URL', '名刺入れ': 'BOOTH_ITEM_URL_MEISHI', 'キーホルダー': 'BOOTH_ITEM_URL_KEYHOLDER',
+};
 
 /** BOOTH の商品ページ。https の URL だけ使う（ほかは空）。商品を省くとむにゅっとキーホルダーのページ */
 export function boothItemUrl(env, productType = 'むにゅっとキーホルダー') {
@@ -72,7 +86,8 @@ export const MAX_QUANTITY = 6;
 export const REQUIRE_ACCESS_PASSWORD = false;
 
 // 受付フォームで隠す商品。ここから消せばすぐ元に戻る（価格・印刷の処理はそのまま残してある）
-export const HIDDEN_PRODUCTS = ['缶バッジ'];
+// BOOTH 受付では、プリントキーホルダー以外をすべて隠す。イベントに戻すときは ['缶バッジ']
+export const HIDDEN_PRODUCTS = ['缶バッジ', 'ステッカー', '写真入れ替え', 'むにゅっとキーホルダー', '名刺入れ'];
 
 export const SQUARE_API_VERSION = '2025-01-23';
 
@@ -89,6 +104,6 @@ export const PAYMENT_LABELS = {
   card: 'カード（Square）', cash: '現金（会場払い・未収）', booth: 'BOOTH注文済み', coupon: 'クーポン（無料）',
   booth_later: 'BOOTH（購入待ち）',
 };
-export const PHASE_LABELS = { preorder: '事前受付', venue: '当日受付' };
+export const PHASE_LABELS = { preorder: '事前受付', venue: '当日受付', booth: 'BOOTH受付' };
 
 export const IMAGE_MAX_BYTES = 15 * 1024 * 1024; // 1枚あたりの上限

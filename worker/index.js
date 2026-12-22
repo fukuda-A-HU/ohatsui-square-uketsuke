@@ -28,10 +28,10 @@ import {
   IMAGE_MAX_BYTES, REQUIRE_ACCESS_PASSWORD, HIDDEN_PRODUCTS, MULTI_PRODUCTS, MAX_QUANTITY,
   PRODUCT_LABELS, NO_BORDER_PRODUCTS, VENUE_ONLY_PRODUCTS, BOOTH_PAY_PRODUCTS, boothItemUrl,
   REFERENCE_IMAGE_PRODUCTS, REFERENCE_ONLY_PRODUCTS, MAX_REFERENCE_IMAGES,
-  YURUKURU_PRODUCTS, SAMPLE_RECEIPT_PREFIX,
+  YURUKURU_PRODUCTS, SAMPLE_RECEIPT_PREFIX, SALES_MODE, ALLOWED_PAYMENT_METHODS,
 } from './config.js';
 import {
-  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, normalizeDiscord, toBase64, collectImages, collectReferenceImages, summarizeModes, orderImages,
+  json, html, sameText, newReceiptNo, isEmail, normalizeXAccount, normalizeDiscord, toBase64, collectImages, collectReferenceImages, summarizeModes, orderImages, normalizeBoothOrderId,
 } from './lib.js';
 import {
   isProduction, squareIds, squareReady, createCardPayment, createCashPayment, refundPayment, paidByReference,
@@ -42,7 +42,11 @@ import { adminEmail } from './access.js';
 const isOpen = () => { const now = Date.now(); return now >= OPEN_FROM.getTime() && now <= OPEN_UNTIL.getTime(); };
 const isHidden = (p) => HIDDEN_PRODUCTS.includes(p);
 
-const currentPhase = () => (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' : 'venue');
+// BOOTH 受付（SALES_MODE = 'booth'）は 'booth'。事前受付・当日受付の判定は使わない
+const currentPhase = () => (SALES_MODE === 'booth' ? 'booth' : (Date.now() < PREORDER_UNTIL.getTime() ? 'preorder' : 'venue'));
+
+/** BOOTH だけで受け付けるか（カード・現金・クーポンの欄と商品選択を出さない） */
+const isBoothOnly = () => ALLOWED_PAYMENT_METHODS.length === 1 && ALLOWED_PAYMENT_METHODS[0] === 'booth';
 
 /** いま受け付けない商品（隠す商品と、事前受付中の当日限定の商品） */
 const unavailableProducts = () => [...HIDDEN_PRODUCTS, ...(currentPhase() === 'preorder' ? VENUE_ONLY_PRODUCTS : [])];
@@ -53,9 +57,12 @@ const unavailableProducts = () => [...HIDDEN_PRODUCTS, ...(currentPhase() === 'p
  */
 function formPage(previewVenue = false) {
   const hidden = previewVenue ? HIDDEN_PRODUCTS : unavailableProducts();
-  if (!hidden.length) return formHtml;
+  let out = formHtml;
+  // BOOTH のみのときは、読み込み直後から支払い欄・商品選択を出さない（フォーム側の html.booth-only の CSS）
+  if (isBoothOnly()) out = out.replace('<html', '<html class="booth-only"');
+  if (!hidden.length) return out;
   const css = hidden.map((p) => `label[data-product="${p}"]{display:none!important;}`).join('');
-  return formHtml.replace('</head>', `<style>${css}</style>\n</head>`);
+  return out.replace('</head>', `<style>${css}</style>\n</head>`);
 }
 
 export default {
@@ -124,7 +131,8 @@ function publicConfig(env) {
     venueUnavailableProducts: HIDDEN_PRODUCTS, // 当日受付の見た目を確かめる表示（?preview=venue）で隠す商品
     multiProducts: MULTI_PRODUCTS,
     boothPayProducts: BOOTH_PAY_PRODUCTS,
-    boothItemUrl: boothItemUrl(env),
+    boothItemUrl: boothItemUrl(env, 'キーホルダー'),
+    allowedPaymentMethods: ALLOWED_PAYMENT_METHODS,
     referenceImageProducts: REFERENCE_IMAGE_PRODUCTS,
     referenceOnlyProducts: REFERENCE_ONLY_PRODUCTS,
     maxReferenceImages: MAX_REFERENCE_IMAGES,
@@ -136,7 +144,8 @@ function publicConfig(env) {
       env: isProduction(env) ? 'production' : 'sandbox',
       appId: ids.appId,
       locationId: ids.locationId,
-      enabled: !!(ids.appId && squareReady(env)),
+      // BOOTH のみのときはカード欄を読み込まない
+      enabled: ALLOWED_PAYMENT_METHODS.includes('card') && !!(ids.appId && squareReady(env)),
     },
   };
 }
@@ -164,6 +173,10 @@ async function handleSubmit(data, env) {
   const method = boothPay ? 'booth_later'
     : (['card', 'cash', 'booth', 'coupon'].includes(data.paymentMethod) ? data.paymentMethod : '');
   if (!method) return { status: 'error', message: '支払い方法を選んでください' };
+  // 受け付けない支払い方法は、カード決済・Square より前にここで止める（BOOTH 払いの商品の booth_later も同じ）
+  if (!ALLOWED_PAYMENT_METHODS.includes(method)) {
+    return { status: 'error', code: 'method', message: 'いまはBOOTHでご購入いただいたご注文のみ受け付けています' };
+  }
 
   // 受付区分ごとの制限（ブラウザ側の表示に関係なく、ここで必ず止める）
   const phase = currentPhase();
@@ -189,7 +202,10 @@ async function handleSubmit(data, env) {
       return { status: 'error', code: 'preorder', message: '事前受付はクレジットカード払いのみです' };
     }
   }
+  // BOOTH の注文番号：全角数字を半角に、前後の空白と先頭の # を除き、数字だけ（1〜20 桁）にする
+  const boothOrderId = method === 'booth' ? normalizeBoothOrderId(data.orderId) : '';
   if (method === 'booth' && !String(data.orderId || '').trim()) return { status: 'error', message: 'BOOTHの注文番号を入力してください' };
+  if (method === 'booth' && !boothOrderId) return { status: 'error', code: 'orderId', message: 'BOOTHの注文番号は数字で入力してください' };
   if (method === 'card' && !data.sourceId) return { status: 'error', message: 'カード情報が読み取れませんでした' };
 
   // 画像（1枚ごとにフチあり／フチなし）。枚数ぶんの金額になる。参考画像だけの商品（名刺入れ）には切り抜く画像がない
@@ -212,7 +228,7 @@ async function handleSubmit(data, env) {
   const amount = method === 'coupon' ? 0 : total;
   const receiptNo = newReceiptNo();
   const name = String(data.name || '').slice(0, 100);
-  const orderId = String(data.orderId || '').slice(0, 100);
+  const orderId = method === 'booth' ? boothOrderId : String(data.orderId || '').slice(0, 100);
   const note = String(data.note || '').slice(0, 2000);
 
   // 1) 画像を先に保存（決済が失敗したら消す）
@@ -341,6 +357,7 @@ async function adminList(env) {
     paymentStatus: r.payment_status, frontId: r.front_id, backId: r.back_id,
     images: orderImages(r), quantity: Number(r.quantity) || 1,
     email: r.email || '', xAccount: r.x_account, discord: r.discord || '', phase: r.phase, event: r.event,
+    boothOrder: r.booth_order || '',
   }));
   // 支払い状況は Square だけで持つ。受付番号（reference_id）で照合する。BOOTH は Square を通らないので支払い済み。
   // BOOTH（購入待ち）は BOOTH 側で確かめるので、ここでは確認できない（null）

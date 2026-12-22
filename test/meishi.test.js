@@ -18,7 +18,7 @@ test('名刺入れは 3000 円の BOOTH 払いで、当日受付のみ、参考�
   assert.equal(PRODUCT_LABELS['名刺入れ'], '（ゆるくる工房）名刺入れ');
   assert.ok(BOOTH_PAY_PRODUCTS.includes('名刺入れ'));
   assert.ok(VENUE_ONLY_PRODUCTS.includes('名刺入れ'));
-  assert.ok(!HIDDEN_PRODUCTS.includes('名刺入れ'));
+  assert.ok(HIDDEN_PRODUCTS.includes('名刺入れ')); // BOOTH 受付中はキーホルダー以外を隠している（イベントに戻すと隠さない）
   assert.ok(!MULTI_PRODUCTS.includes('名刺入れ'));
   assert.ok(REFERENCE_ONLY_PRODUCTS.includes('名刺入れ'));
   assert.ok(REFERENCE_IMAGE_PRODUCTS.includes('名刺入れ') && REFERENCE_IMAGE_PRODUCTS.includes('むにゅっとキーホルダー'));

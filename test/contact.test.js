@@ -12,6 +12,7 @@ export async function load(url, context, next) {
 }`));
 const { default: worker } = await import('../worker/index.js');
 const { normalizeDiscord } = await import('../worker/lib.js');
+const { HIDDEN_PRODUCTS } = await import('../worker/config.js');
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
@@ -62,7 +63,8 @@ test('Discord のユーザー名をそろえる', () => {
 test('サーバーもメールアドレスがない注文・形式が違う注文を受け付けない', async (t) => {
   const open = await (await worker.fetch(new Request('https://example.com/api'), {})).json();
   if (!open.open) return t.skip('受付期間外');
-  const base = { productType: 'キーホルダー', paymentMethod: 'card', name: 'テスト', images: [] };
+  // いまは BOOTH のみ受け付けるので、BOOTH 払いで確かめる（カード払いは別のテストで method として断られる）
+  const base = { productType: 'キーホルダー', paymentMethod: 'booth', orderId: '12345678', name: 'テスト', images: [] };
   const noName = await submit({ ...base, name: '  ', email: 'a@example.com' });
   assert.equal(noName.code, 'name');
   assert.equal(noName.message, 'お名前・ハンドルネームを入力してください');
@@ -102,6 +104,7 @@ test('むにゅっとキーホルダーは塗り足し上下左右 100px 込み�
   assert.match(html, /function drawWideFrame\(\)\{\s*const W=canvas\.width, H=canvas\.height, v=WIDE_INSET;/);
 });
 
+// BOOTH 受付中（phase 'booth'）は事前受付がないのでスキップされる。イベントに戻すと動く
 test('事前受付中は、ゆるくる工房さんの商品（むにゅっとキーホルダー・名刺入れ）をフォームに出さず、送られても断る', async (t) => {
   const open = await (await worker.fetch(new Request('https://example.com/api'), {})).json();
   if (!open.open || open.phase !== 'preorder') return t.skip('事前受付中ではない');
@@ -123,6 +126,5 @@ test('?preview=venue で当日受付の見た目にできる（事前受付中�
   assert.match(html, /当日受付の画面を確認するための表示です。/);
   const cfg = await submit({ action: 'config' });
   if (cfg.status !== 'ok') return t.skip('受付期間外');
-  assert.deepEqual(cfg.venueUnavailableProducts, ['缶バッジ']);
-  for (const p of ['むにゅっとキーホルダー', '名刺入れ']) assert.ok(!cfg.venueUnavailableProducts.includes(p));
+  assert.deepEqual(cfg.venueUnavailableProducts, HIDDEN_PRODUCTS); // BOOTH 受付中はキーホルダー以外すべて
 });

@@ -71,10 +71,11 @@ export function buildConfirmationMail(o) {
   const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
   const names = { '写真入れ替え': 'キーホルダーの写真入れ替え', ...PRODUCT_LABELS };
   const product = (names[o.productType] || o.productType) + (o.quantity ? ' ' + o.quantity + '枚' : '');
+  const boothForm = o.phase === 'booth'; // BOOTH 受付（画像入稿フォーム）。会場・ブースの案内は出さない
   const lines = [
     String(o.name || '').trim() ? String(o.name).trim() + ' 様' : 'お客様',
     '',
-    o.method === 'booth_later'
+    o.method === 'booth_later' || boothForm
       ? 'A-kun Factory の受付フォームで、画像を受け付けました。'
       : 'A-kun Factory の受付フォームから、ご注文を受け付けました。',
     'ご注文の内容は次のとおりです。',
@@ -111,7 +112,11 @@ export function buildConfirmationMail(o) {
     lines.push('会場でこの受付番号をスタッフに伝えて、' + yen(o.amount) + ' を現金でお支払いください。');
     lines.push('');
   } else if (o.method === 'booth') {
-    lines.push('BOOTHのご注文と照合して製作します。');
+    if (boothForm) {
+      lines.push('BOOTHのご注文（注文番号 ' + String(o.orderId || '').trim() + '）と照合して製作し、BOOTHから発送します。');
+    } else {
+      lines.push('BOOTHのご注文と照合して製作します。');
+    }
     lines.push('');
   } else if (o.method === 'booth_later') {
     lines.push('まだ購入は完了していません。次の手順でBOOTHから購入してください。');
@@ -125,7 +130,7 @@ export function buildConfirmationMail(o) {
   lines.push('このメールは、受付フォームから送信したときに自動でお送りしています。');
   lines.push('');
   lines.push(MAIL_FROM_NAME);
-  const what = o.method === 'booth_later' ? '画像' : 'ご注文';
+  const what = (o.method === 'booth_later' || boothForm) ? '画像' : 'ご注文';
   return { subject: '【A-kun Factory】' + what + 'を受け付けました（受付番号 ' + o.receiptNo + '）', body: lines.join('\n') };
 }
 
